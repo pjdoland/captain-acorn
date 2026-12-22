@@ -4,7 +4,9 @@ A run-and-jump browser game designed with Evan (age 5). Captain Acorn, a squirre
 
 See [PLAN.md](PLAN.md) for the game design.
 
-## Play
+Play it online: https://pjdoland.github.io/captain-acorn/
+
+## Play locally
 
 ```sh
 npm install
@@ -29,6 +31,7 @@ On the world map, grown-ups can press **U** to unlock every level.
 ## Developer notes
 
 - Stack: Phaser 3.90, TypeScript, Vite.
+- Pushing to `main` deploys to GitHub Pages via `.github/workflows/deploy.yml`.
 - `npm run build` type-checks and writes a static site to `dist/`. It uses relative paths, so it can be hosted anywhere.
 - URL options: `?level=N` jumps straight to level N (0 to 7); `?debug` shows physics boxes.
 - All art is drawn in code in `src/art.ts`, and all sounds are synthesized in `src/audio.ts`. To swap in real sprites, load images with the same texture keys.
