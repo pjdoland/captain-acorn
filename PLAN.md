@@ -1,0 +1,142 @@
+# Captain Acorn: Game Plan
+
+A run-and-jump browser game designed with Evan (age 5).
+
+## The Story
+
+The Crocodile wants every golden chain in town for himself. With his helper, the Robot Turkey, and an army of robot pigeons and baby crocs, he is snatching up all the golden Cuban link chains. Captain Acorn, a squirrel in robot armor, teams up with his robot Dog and robot Cat friends to get the chains back.
+
+## Characters
+
+### Heroes (player can switch between them)
+
+| Character | Suit power | Notes |
+|---|---|---|
+| **Captain Acorn** (squirrel) | Shoots acorns; jetpack for short flights | Main hero, starts every level |
+| **Robot Dog** | Digs tunnels through dirt blocks | Opens hidden paths and secret areas |
+| **Robot Cat** | Sneaks past enemies (enemies can't see or hurt her while sneaking) | Gets through guarded areas |
+
+- Switching: press a key (or tap a character icon) to swap heroes at any time.
+- Levels include spots that need a specific hero (dirt wall for Dog, laser guard zone for Cat, high ledge for Acorn's jetpack), so all three matter.
+
+### Villains
+
+| Character | Role |
+|---|---|
+| **The Crocodile** | Main villain and final boss. Wants all the golden chains. |
+| **Robot Turkey** | The Crocodile's helper. Boss of World 1. |
+| **Robot Pigeons** | Swoop down from the sky. |
+| **Baby Crocs** | Walk back and forth and snap. Jump on them to defeat. |
+| **Armored Baby Crocs** | Tougher baby crocs. Jumping on them only knocks off the armor; need a second hit or an acorn shot. |
+
+## Collectibles
+
+- **Golden chains**: scattered through every level. Count shown on screen. Saved between sessions.
+- **Hearts**: refill health.
+- **Jetpack fuel**: small refills for Acorn's jetpack.
+
+## Worlds and Levels
+
+### World 1: City Rooftops
+1. **Rooftop Run**: learn to run, jump, and collect chains.
+2. **Pigeon Alley**: robot pigeons, introduce Acorn's acorn shots.
+3. **Water Tower Climb**: vertical level, jetpack practice, Dog digging intro.
+4. **Boss: Robot Turkey** on the tallest skyscraper. Turkey gobbles, charges, and flaps up high. Hit it with acorns when it gets tired.
+
+### World 2: School Playground
+1. **Recess Rush**: slides, swings as bouncy platforms, sandbox for Dog to dig.
+2. **Jungle Gym**: monkey bars, armored baby crocs, Cat sneaking intro.
+3. **Croc's Hideout**: under the playground, uses all three heroes.
+4. **Final Boss: The Crocodile** in the big sandbox. Get all the chains back.
+
+## Rules (built for a 5-year-old)
+
+- **3 hearts.** Getting bumped loses one heart.
+- **No game over.** Losing all hearts restarts at the last checkpoint with full hearts. Infinite tries.
+- **Checkpoints** every short section (flag poles or acorn trees).
+- Falling off the screen costs a heart and returns you to the checkpoint.
+- Short levels (1 to 3 minutes each).
+
+## Look and Sound
+
+- **Cartoony and bright.** Start with code-drawn placeholder shapes, swap in real sprites later (possibly Evan's drawings).
+- **Sound effects** generated with the Web Audio API (jumps, acorn shots, chain pickups, gobbles, barks, meows). Music can come later.
+
+## Controls
+
+| Action | Keyboard | Touch |
+|---|---|---|
+| Move | Left/Right arrows (or A/D) | On-screen left/right buttons |
+| Jump | Space or Up | Jump button |
+| Power (shoot/dig/sneak) | X | Power button |
+| Jetpack | Hold Jump in the air (Acorn only) | Hold Jump button |
+| Switch hero | 1/2/3 or Tab | Tap hero icons at top of screen |
+| Pause | Esc or P | Pause button |
+
+Touch controls show automatically on touch devices.
+
+## Technical Plan
+
+### Stack
+- **Phaser 3** game framework (Arcade physics, scenes, input, cameras).
+- **Vite** dev server and build.
+- **TypeScript**.
+- Levels built with the **Tiled** map editor (JSON tilemaps), or simple hand-written level data to start.
+- Static build, runs in any modern browser on laptop or tablet.
+
+### Project structure (proposed)
+```
+src/
+  main.ts              # Phaser game config
+  scenes/
+    BootScene.ts       # generate placeholder textures
+    TitleScene.ts
+    WorldMapScene.ts   # pick a level
+    LevelScene.ts      # shared level logic
+    BossScene.ts
+    HudScene.ts        # hearts, chain count, hero icons
+    PauseScene.ts
+  entities/
+    Hero.ts            # shared movement, health
+    Acorn.ts, Dog.ts, Cat.ts
+    enemies/           # Pigeon, BabyCroc, ArmoredBabyCroc
+    bosses/            # RobotTurkey, Crocodile
+  systems/
+    input.ts           # keyboard + touch unified
+    audio.ts           # Web Audio sound effects
+    save.ts            # localStorage progress
+  levels/              # level data (JSON)
+```
+
+### Saving
+- `localStorage` stores unlocked levels, total chains, and best chain count per level.
+- Wrapped in try/catch so the game still works if storage is blocked.
+
+### Hosting
+- Run locally with `npm run dev`. Can add hosting later if wanted.
+
+## Milestones
+
+1. **Moving squirrel**: Vite + Phaser + TS setup, Captain Acorn runs and jumps on a flat test level with placeholder art.
+2. **First real level**: Rooftop Run with chains, checkpoints, hearts, HUD, baby crocs.
+3. **Hero powers**: acorn shots, jetpack, hero switching, Dog digging, Cat sneaking.
+4. **Enemies**: robot pigeons, armored baby crocs.
+5. **Touch controls** for tablet.
+6. **World 1 complete**: all levels plus Robot Turkey boss.
+7. **Title screen, world map, saving.**
+8. **World 2 complete**: playground levels plus Crocodile final boss.
+9. **Sound effects and polish**: particles, screen shake, victory dance.
+10. **Real art**: swap placeholders for cartoon sprites or Evan's drawings.
+
+Play-test with Evan after each milestone and adjust.
+
+### Status (2026-12-22)
+
+Milestones 1 through 9 are built: all 8 levels, both bosses, hero switching and powers, touch controls, title screen, world map, saving, and synthesized sound effects. Milestone 10 (real art) is still open; everything uses code-drawn placeholder art for now.
+
+## Questions for Later (ask Evan)
+
+- What is the Crocodile's name?
+- What are the Dog's and Cat's names?
+- What does Captain Acorn do when he wins? (victory dance?)
+- What color is each robot suit?

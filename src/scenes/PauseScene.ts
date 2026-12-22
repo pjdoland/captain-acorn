@@ -1,0 +1,40 @@
+import Phaser from 'phaser';
+import { GAME_W, GAME_H, textStyle } from '../constants';
+import { makeButton } from '../ui';
+import { isMuted, toggleMute } from '../audio';
+
+export class PauseScene extends Phaser.Scene {
+  constructor() {
+    super('Pause');
+  }
+
+  create(): void {
+    this.add.rectangle(0, 0, GAME_W, GAME_H, 0x0f172a, 0.6).setOrigin(0).setInteractive();
+    this.add.text(GAME_W / 2, 120, 'Paused', textStyle(64, '#fde047')).setOrigin(0.5);
+    makeButton(this, GAME_W / 2, 240, 'Keep Playing', () => this.resume());
+    makeButton(this, GAME_W / 2, 330, 'World Map', () => this.toMap(), 0x3b82f6);
+    const sound = makeButton(this, GAME_W / 2, 420, this.soundLabel(), () => {
+      toggleMute();
+      (sound.list[1] as Phaser.GameObjects.Text).setText(this.soundLabel());
+    }, 0xa855f7);
+
+    const kb = this.input.keyboard!;
+    kb.once('keydown-ESC', () => this.resume());
+    kb.once('keydown-P', () => this.resume());
+    kb.once('keydown-SPACE', () => this.resume());
+  }
+
+  private soundLabel(): string {
+    return isMuted() ? 'Sound: Off' : 'Sound: On';
+  }
+
+  private resume(): void {
+    this.scene.resume('Level');
+    this.scene.stop();
+  }
+
+  private toMap(): void {
+    this.scene.stop('Level');
+    this.scene.start('Map');
+  }
+}

@@ -1,0 +1,584 @@
+import Phaser from 'phaser';
+import { TILE, GAME_W, GAME_H, textStyle } from '../constants';
+import { LEVELS, BOSS_CHAINS, chainCount, type LevelDef } from '../levels';
+import { Hero } from '../entities/Hero';
+import { Enemy, BabyCroc, Pigeon } from '../entities/Enemies';
+import { Boss, RobotTurkey, Crocodile } from '../entities/Bosses';
+import { Controls, resetTouch } from '../controls';
+import { HERO_KINDS, type HeroKind } from '../heroes';
+import { sfx, toggleMute } from '../audio';
+import { recordLevel } from '../save';
+
+type Sprite = Phaser.Physics.Arcade.Sprite;
+type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
+type Obj = Phaser.Types.Physics.Arcade.GameObjectWithBody | Phaser.Tilemaps.Tile;
+
+const SIGN_HERO: Record<string, HeroKind> = { '1': 'acorn', '2': 'dog', '3': 'cat' };
+
+export class LevelScene extends Phaser.Scene {
+  levelIndex = 0;
+  def!: LevelDef;
+  layer!: Phaser.Tilemaps.TilemapLayer;
+  player!: Hero;
+  enemies!: Phaser.Physics.Arcade.Group;
+  boss?: Boss;
+  chainsGot = 0;
+  chainsTotal = 0;
+  finished = false;
+
+  puffs!: Emitter;
+  sparks!: Emitter;
+  stars!: Emitter;
+  private dirt!: Emitter;
+  private flames!: Emitter;
+
+  private acorns!: Phaser.Physics.Arcade.Group;
+  private eggs!: Phaser.Physics.Arcade.Group;
+  private pickups!: Phaser.Physics.Arcade.Group;
+  private burst!: Phaser.Physics.Arcade.Group;
+  private checkpoints!: Phaser.Physics.Arcade.StaticGroup;
+  private tramps!: Phaser.Physics.Arcade.StaticGroup;
+  private lasers!: Phaser.Physics.Arcade.StaticGroup;
+  private controls!: Controls;
+  private bg: { sprite: Phaser.GameObjects.TileSprite; factor: number }[] = [];
+  private worldW = 0;
+  private worldH = 0;
+  private respawn = { x: 0, y: 0 };
+  private nextJetSound = 0;
+  private nextZap = 0;
+  private startKind: HeroKind = 'acorn';
+  private pendingExits: { x: number; floor: number }[] = [];
+
+  constructor() {
+    super('Level');
+  }
+
+  init(data: { index?: number; kind?: HeroKind }): void {
+    this.levelIndex = Phaser.Math.Clamp(data?.index ?? 0, 0, LEVELS.length - 1);
+    this.startKind = data?.kind ?? 'acorn';
+    this.chainsGot = 0;
+    this.chainsTotal = 0;
+    this.finished = false;
+    this.boss = undefined;
+    this.bg = [];
+    this.pendingExits = [];
+  }
+
+  create(): void {
+    this.def = LEVELS[this.levelIndex];
+    const rows = this.def.rows;
+    this.worldW = rows[0].length * TILE;
+    this.worldH = rows.length * TILE;
+    this.chainsTotal = chainCount(this.def);
+
+    this.createBackground();
+    this.createMap(rows);
+    this.createEffects();
+
+    this.enemies = this.physics.add.group();
+    this.acorns = this.physics.add.group({ allowGravity: false });
+    this.eggs = this.physics.add.group();
+    this.pickups = this.physics.add.group({ allowGravity: false, immovable: true });
+    this.burst = this.physics.add.group({ bounceY: 0.45, collideWorldBounds: true });
+    this.checkpoints = this.physics.add.staticGroup();
+    this.tramps = this.physics.add.staticGroup();
+    this.lasers = this.physics.add.staticGroup();
+
+    this.spawnEntities(rows);
+    this.player = new Hero(this, this.respawn.x, this.respawn.y, this.startKind);
+    this.createColliders();
+    for (const e of this.pendingExits) this.createExit(e.x, e.floor);
+
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, this.worldW, this.worldH);
+    cam.startFollow(this.player, true, 0.12, 0.12);
+    cam.setDeadzone(120, 80);
+    cam.fadeIn(300);
+
+    this.controls = new Controls(this);
+    this.events.on('resume', this.onResume, this);
+    this.events.once('shutdown', () => {
+      this.events.off('resume', this.onResume, this);
+      this.scene.stop('Hud');
+      resetTouch();
+    });
+
+    this.banner(`${this.def.id}  ${this.def.name}`, 1800);
+    if (this.boss) this.time.delayedCall(400, () => this.boss && this.banner(this.boss.bossName.toUpperCase() + '!', 1400, 200));
+    resetTouch();
+    this.scene.launch('Hud');
+  }
+
+  // ------------------------------------------------------------ setup
+
+  private createBackground(): void {
+    const w = this.def.world;
+    this.add.image(0, 0, `sky${w}`).setOrigin(0).setScrollFactor(0).setDepth(-30);
+    const layers: [string, number, number][] = [
+      [`far${w}`, 0.15, -20],
+      [`near${w}`, 0.4, -10],
+    ];
+    for (const [key, factor, depth] of layers) {
+      const sprite = this.add.tileSprite(0, 0, GAME_W, GAME_H, key).setOrigin(0).setScrollFactor(0).setDepth(depth);
+      this.bg.push({ sprite, factor });
+    }
+  }
+
+  private createMap(rows: string[]): void {
+    const data = rows.map((r, y) =>
+      Array.from(r, (ch, x) => {
+        if (ch === '#') return y > 0 && rows[y - 1][x] === '#' ? 1 : 0;
+        if (ch === '=') return 2;
+        if (ch === 'D') return 3;
+        return -1;
+      }),
+    );
+    const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
+    const tiles = map.addTilesetImage('tiles', `tiles${this.def.world}`, TILE, TILE, 0, 0)!;
+    this.layer = map.createLayer(0, tiles, 0, 0)!;
+    this.layer.setDepth(2);
+    this.layer.setCollision([0, 1, 3]);
+    // One-way platforms: you can jump up through them and land on top.
+    this.layer.forEachTile((t) => {
+      if (t.index === 2) t.setCollision(false, false, true, false);
+    });
+    this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
+    this.physics.world.setBoundsCollision(true, true, true, false);
+    if (new URLSearchParams(window.location.search).has('debug')) {
+      this.physics.world.createDebugGraphic();
+    }
+  }
+
+  private createEffects(): void {
+    const base = { lifespan: 450, emitting: false };
+    this.puffs = this.add
+      .particles(0, 0, 'puff', { ...base, speed: { min: 30, max: 130 }, scale: { start: 1.2, end: 0 }, alpha: { start: 0.9, end: 0 } })
+      .setDepth(20);
+    this.sparks = this.add
+      .particles(0, 0, 'spark', { ...base, lifespan: 550, speed: { min: 80, max: 240 }, scale: { start: 1, end: 0 }, tint: [0xfacc15, 0xfde68a, 0xffffff] })
+      .setDepth(20);
+    this.stars = this.add
+      .particles(0, 0, 'star', { ...base, lifespan: 700, speedY: { min: -60, max: -30 }, speedX: { min: -40, max: 40 }, scale: { start: 1, end: 0.3 }, alpha: { start: 1, end: 0 }, rotate: { min: 0, max: 360 } })
+      .setDepth(20);
+    this.dirt = this.add
+      .particles(0, 0, 'puff', { ...base, speed: { min: 60, max: 180 }, gravityY: 500, scale: { start: 0.9, end: 0.2 }, tint: this.def.world === 1 ? 0xc08457 : 0xfcd34d })
+      .setDepth(20);
+    this.flames = this.add
+      .particles(0, 0, 'puff', { ...base, lifespan: 260, speedY: { min: 90, max: 170 }, speedX: { min: -25, max: 25 }, scale: { start: 0.8, end: 0 }, tint: [0xf97316, 0xfacc15, 0xef4444] })
+      .setDepth(9);
+  }
+
+  private spawnEntities(rows: string[]): void {
+    rows.forEach((row, y) => {
+      Array.from(row).forEach((ch, x) => {
+        const px = x * TILE + TILE / 2;
+        const py = y * TILE + TILE / 2;
+        const floor = (y + 1) * TILE;
+        switch (ch) {
+          case 'S':
+            this.respawn = { x: px, y: floor - 24 };
+            break;
+          case 'c':
+          case 'h':
+          case 'f': {
+            const key = ch === 'c' ? 'chain' : ch === 'h' ? 'heart' : 'fuel';
+            const item = this.pickups.create(px, py, key) as Sprite;
+            item.setData('type', key).setDepth(4);
+            this.tweens.add({ targets: item, y: py - 5, duration: 700 + (x % 3) * 90, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+            break;
+          }
+          case 'C': {
+            const flag = this.add.image(px, floor - 32, 'flag-off').setDepth(3);
+            // The trigger is a tall column so flying over the flag still counts.
+            const zone = this.add.zone(px, floor / 2, 40, floor).setData('flag', flag);
+            this.checkpoints.add(zone);
+            break;
+          }
+          case 'E':
+            this.pendingExits.push({ x: px, floor });
+            break;
+          case 'b':
+          case 'a':
+            this.addEnemy(new BabyCroc(this, px, py, ch === 'a'));
+            break;
+          case 'p':
+            this.addEnemy(new Pigeon(this, px, py));
+            break;
+          case 'T': {
+            const t = this.tramps.create(px + TILE / 2, floor - 11, 'tramp') as Sprite;
+            t.setDepth(3);
+            break;
+          }
+          case 'B':
+            this.boss = this.def.boss === 'croc' ? new Crocodile(this, px, floor - 55) : new RobotTurkey(this, px, floor - 64);
+            break;
+          case '1':
+          case '2':
+          case '3':
+            this.createSign(px, floor, SIGN_HERO[ch]);
+            break;
+        }
+      });
+    });
+    this.createLasers(rows);
+  }
+
+  private createSign(x: number, floor: number, kind: HeroKind): void {
+    this.add.image(x, floor - 25, 'sign').setDepth(1);
+    const face = this.add.image(x, floor - 33, `${kind}-0`).setScale(0.6).setDepth(1);
+    this.tweens.add({ targets: face, scale: 0.7, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  private createLasers(rows: string[]): void {
+    const width = rows[0].length;
+    for (let x = 0; x < width; x++) {
+      let y = 0;
+      while (y < rows.length) {
+        if (rows[y][x] !== '!') {
+          y++;
+          continue;
+        }
+        const top = y;
+        while (y < rows.length && rows[y][x] === '!') y++;
+        const px = x * TILE + TILE / 2;
+        const h = (y - top) * TILE;
+        const beam = this.add.tileSprite(px, top * TILE, TILE, h, 'laser').setOrigin(0.5, 0).setDepth(4);
+        this.tweens.add({ targets: beam, alpha: 0.55, duration: 120, yoyo: true, repeat: -1 });
+        this.add.image(px, y * TILE - 6, 'laser-base').setDepth(4);
+        const zone = this.add.zone(px, top * TILE + h / 2, 14, h);
+        this.lasers.add(zone);
+      }
+    }
+  }
+
+  private addEnemy(e: Enemy): void {
+    this.enemies.add(e);
+    e.setup();
+  }
+
+  private createExit(x: number, floor: number): void {
+    const exit = this.add.image(x, floor - 48, 'goal').setDepth(3);
+    this.tweens.add({ targets: exit, scaleX: 1.06, scaleY: 1.06, duration: 600, yoyo: true, repeat: -1 });
+    const zone = this.add.zone(x, floor / 2, 40, floor);
+    this.physics.add.existing(zone, true);
+    this.physics.add.overlap(this.player, zone, () => this.completeLevel());
+  }
+
+  private createColliders(): void {
+    const p = this.player;
+    this.physics.add.collider(p, this.layer);
+    this.physics.add.collider(this.enemies, this.layer, undefined, (e) => (e as Enemy).walker, this);
+    this.physics.add.collider(p, this.tramps, (_p, t) => this.onTramp(t as Sprite));
+    this.physics.add.overlap(p, this.enemies, (_p, e) => this.onPlayerEnemy(e as Enemy));
+    this.physics.add.collider(this.acorns, this.layer, (a) => this.popAcorn(a as Sprite));
+    this.physics.add.overlap(this.acorns, this.enemies, (a, e) => this.onAcornEnemy(a as Sprite, e as Enemy));
+    this.physics.add.overlap(p, this.pickups, (_p, item) => this.onPickup(item as Sprite));
+    this.physics.add.collider(this.burst, this.layer);
+    this.physics.add.overlap(p, this.burst, (_p, item) => this.onPickup(item as Sprite));
+    this.physics.add.overlap(p, this.checkpoints, (_p, cp) => this.onCheckpoint(cp as Phaser.GameObjects.Zone));
+    this.physics.add.overlap(p, this.lasers, (_p, z) => this.onLaser(z as Phaser.GameObjects.Zone));
+    this.physics.add.collider(this.eggs, this.layer, (egg) => this.breakEgg(egg as Sprite));
+    this.physics.add.overlap(p, this.eggs, (_p, egg) => {
+      p.hurt((egg as Sprite).x);
+      this.breakEgg(egg as Sprite);
+    });
+    if (this.boss) {
+      const boss = this.boss;
+      // Bosses ignore one-way platforms so they stay on the arena floor.
+      this.physics.add.collider(boss, this.layer, undefined, (_b, t) => (t as Phaser.Tilemaps.Tile).index !== 2, this);
+      this.physics.add.overlap(p, boss, () => this.onPlayerBoss(boss));
+      // Sprite first, group second: Phaser passes (sprite, groupChild) to the callback.
+      this.physics.add.overlap(boss, this.acorns, (_b, a) => this.onAcornBoss(a as Sprite, boss));
+    }
+  }
+
+  // ------------------------------------------------------------ loop
+
+  update(_gameTime: number, delta: number): void {
+    // Always use the scene clock (this.time.now), which restarts with each level and pauses with it.
+    const time = this.time.now;
+    const cam = this.cameras.main;
+    for (const { sprite, factor } of this.bg) sprite.tilePositionX = cam.scrollX * factor;
+    if (this.finished) return;
+
+    const inp = this.controls.read();
+    if (inp.mute) toggleMute();
+    if (inp.pause) {
+      this.scene.launch('Pause');
+      this.scene.pause();
+      return;
+    }
+    let switchTo = inp.switchTo;
+    if (inp.cycle) switchTo = HERO_KINDS[(HERO_KINDS.indexOf(this.player.kind) + 1) % HERO_KINDS.length];
+    if (switchTo) this.player.setKind(switchTo);
+
+    this.player.tick(time, delta, inp);
+    if (this.player.jetting) {
+      this.flames.explode(2, this.player.x - this.player.facing * 13, this.player.y + 16);
+      if (time > this.nextJetSound) {
+        sfx.jet();
+        this.nextJetSound = time + 90;
+      }
+    }
+    if (!this.player.frozen && this.player.y > this.worldH + 60) this.playerFell();
+  }
+
+  private onResume(): void {
+    this.controls.flush();
+    resetTouch();
+  }
+
+  // ------------------------------------------------------------ interactions
+
+  private onPlayerEnemy(e: Enemy): void {
+    if (e.dead || this.player.frozen) return;
+    const pb = this.player.body;
+    if (pb.velocity.y > 0 && pb.bottom - e.body.top < 18) {
+      e.stomped();
+      this.player.bounce(-460);
+      sfx.stomp();
+      this.sparks.explode(6, e.x, e.body.top);
+      return;
+    }
+    this.player.hurt(e.x);
+  }
+
+  private onPlayerBoss(boss: Boss): void {
+    if (boss.dead || this.player.frozen) return;
+    const pb = this.player.body;
+    if (pb.velocity.y > 0 && pb.bottom - boss.body.top < 22) {
+      if (boss.takeHit(2)) {
+        this.player.bounce(-560);
+        this.sparks.explode(10, this.player.x, pb.bottom);
+      } else {
+        this.player.bounce(-480);
+        sfx.ping();
+      }
+      return;
+    }
+    if (boss.vulnerable) return;
+    this.player.hurt(boss.x);
+  }
+
+  private onAcornEnemy(a: Sprite, e: Enemy): void {
+    if (e.dead || !a.active) return;
+    this.popAcorn(a);
+    e.shot();
+    if (e.dead) sfx.stomp();
+  }
+
+  private onAcornBoss(a: Sprite, boss: Boss): void {
+    if (!a.active || boss.dead) return;
+    this.popAcorn(a);
+    if (!boss.takeHit(1)) sfx.ping();
+  }
+
+  private onPickup(item: Sprite): void {
+    if (!item.active) return;
+    const type = item.getData('type') as string;
+    const p = this.player;
+    if (type === 'chain') {
+      this.chainsGot++;
+      sfx.chain();
+    } else if (type === 'heart') {
+      p.hearts = Math.min(p.maxHearts, p.hearts + 1);
+      sfx.heart();
+    } else if (type === 'fuel') {
+      p.fuel = 100;
+      sfx.fuel();
+    }
+    this.sparks.explode(8, item.x, item.y);
+    item.destroy();
+  }
+
+  private onCheckpoint(zone: Phaser.GameObjects.Zone): void {
+    if (zone.getData('on')) return;
+    const flag = zone.getData('flag') as Phaser.GameObjects.Image;
+    zone.setData('on', true);
+    flag.setTexture('flag-on');
+    this.respawn = { x: flag.x, y: flag.y + 8 };
+    this.player.hearts = this.player.maxHearts;
+    sfx.checkpoint();
+    this.sparks.explode(14, flag.x, flag.y - 20);
+  }
+
+  private onLaser(zone: Phaser.GameObjects.Zone): void {
+    if (this.player.sneaking || this.player.frozen) return;
+    this.player.pushBack(zone.x);
+    const now = this.time.now;
+    if (now > this.nextZap) {
+      sfx.zap();
+      this.sparks.explode(6, zone.x, this.player.y);
+      this.nextZap = now + 300;
+    }
+  }
+
+  private onTramp(t: Sprite): void {
+    const p = this.player;
+    if (!p.body.blocked.down && !p.body.touching.down) return;
+    p.bounce(-880);
+    sfx.boing();
+    this.tweens.add({ targets: t, scaleY: 0.6, duration: 80, yoyo: true });
+  }
+
+  // ------------------------------------------------------------ actions used by heroes and bosses
+
+  shootAcorn(x: number, y: number, dir: number): void {
+    const a = this.acorns.create(x, y, 'acorn') as Sprite;
+    a.setVelocityX(dir * 560).setDepth(8);
+    a.setAngularVelocity(dir * 720);
+    this.time.delayedCall(700, () => a.active && a.destroy());
+  }
+
+  private popAcorn(a: Sprite): void {
+    if (!a.active) return;
+    this.puffs.explode(3, a.x, a.y);
+    a.destroy();
+  }
+
+  dig(hero: Hero): void {
+    const L = this.layer;
+    const b = hero.body;
+    const fx = L.worldToTileX(hero.x + hero.facing * 26);
+    const feetRow = L.worldToTileY(b.bottom - 2);
+    let dug = 0;
+    const tryDig = (tx: number, ty: number) => {
+      const t = L.getTileAt(tx, ty);
+      if (t && t.index === 3) {
+        L.removeTileAt(tx, ty);
+        this.dirt.explode(8, tx * TILE + TILE / 2, ty * TILE + TILE / 2);
+        dug++;
+      }
+    };
+    for (let r = feetRow - 2; r <= feetRow; r++) tryDig(fx, r);
+    if (!dug) {
+      const cx = L.worldToTileX(hero.x);
+      for (let dx = -1; dx <= 1; dx++) tryDig(cx + dx, feetRow + 1);
+    }
+    if (dug) {
+      sfx.dig();
+      this.cameras.main.shake(80, 0.004);
+    } else {
+      sfx.bark();
+    }
+  }
+
+  throwEgg(x: number, y: number, targetX: number): void {
+    const e = this.eggs.create(x, y, 'egg') as Sprite;
+    e.setVelocity(Phaser.Math.Clamp((targetX - x) * 0.9, -320, 320), -420);
+    e.setAngularVelocity(300).setDepth(7);
+  }
+
+  private breakEgg(e: Sprite): void {
+    if (!e.active) return;
+    this.puffs.explode(6, e.x, e.y);
+    e.destroy();
+  }
+
+  summonBabies(): void {
+    const alive = this.enemies.getChildren().filter((c) => !(c as Enemy).dead).length;
+    if (alive >= 4) return;
+    this.addEnemy(new BabyCroc(this, 3 * TILE, 2 * TILE, false));
+    this.addEnemy(new BabyCroc(this, this.worldW - 3 * TILE, 2 * TILE, true));
+  }
+
+  onBossDefeated(x: number, y: number): void {
+    for (const e of [...this.enemies.getChildren()]) (e as Enemy).die();
+    for (let i = 0; i < BOSS_CHAINS; i++) {
+      const c = this.burst.create(x, y - 30, 'chain') as Sprite;
+      c.setData('type', 'chain').setDepth(8);
+      c.setVelocity(Phaser.Math.Between(-260, 260), Phaser.Math.Between(-620, -320));
+      c.setDrag(40, 0);
+    }
+    this.time.delayedCall(900, () => this.banner('YOU DID IT!', 1600));
+    this.time.delayedCall(1600, () => {
+      this.createExit(15 * TILE + TILE / 2, 13 * TILE);
+      this.sparks.explode(30, 15 * TILE + TILE / 2, 13 * TILE - 48);
+    });
+  }
+
+  // ------------------------------------------------------------ player life
+
+  private playerFell(): void {
+    sfx.fall();
+    this.player.hearts--;
+    if (this.player.hearts <= 0) this.playerOutOfHearts();
+    else this.respawnPlayer();
+  }
+
+  playerOutOfHearts(): void {
+    const p = this.player;
+    if (p.frozen) return;
+    p.frozen = true;
+    p.setVisible(false);
+    p.body.setEnable(false);
+    this.puffs.explode(20, p.x, p.y);
+    sfx.oops();
+    this.time.delayedCall(800, () => {
+      p.hearts = p.maxHearts;
+      this.respawnPlayer();
+    });
+  }
+
+  private respawnPlayer(): void {
+    this.player.revive(this.respawn.x, this.respawn.y);
+    this.puffs.explode(14, this.respawn.x, this.respawn.y);
+  }
+
+  private completeLevel(): void {
+    if (this.finished) return;
+    this.finished = true;
+    const p = this.player;
+    p.frozen = true;
+    p.setVelocity(0, 0);
+    p.setAlpha(1);
+    sfx.win();
+    recordLevel(this.levelIndex, this.def.id, this.chainsGot);
+    this.sparks.explode(40, p.x, p.y);
+    this.tweens.add({ targets: p, y: p.y - 30, duration: 220, yoyo: true, repeat: 3, ease: 'Quad.easeOut', onRepeat: () => p.setFlipX(!p.flipX) });
+    this.time.delayedCall(900, () => this.showComplete());
+  }
+
+  private showComplete(): void {
+    this.scene.stop('Hud');
+    const panel = this.add.container(GAME_W / 2, GAME_H / 2).setScrollFactor(0).setDepth(200);
+    const bg = this.add.rectangle(0, 0, 560, 300, 0x1e293b, 0.88).setStrokeStyle(6, 0xfacc15);
+    const title = this.add.text(0, -100, 'Great Job!', textStyle(56, '#facc15')).setOrigin(0.5);
+    const chain = this.add.image(-70, 0, 'chain').setScale(2);
+    const count = this.add.text(-30, 0, `${this.chainsGot} / ${this.chainsTotal}`, textStyle(44)).setOrigin(0, 0.5);
+    const hint = this.add.text(0, 100, 'Press SPACE or tap', textStyle(26, '#e2e8f0')).setOrigin(0.5);
+    panel.add([bg, title, chain, count, hint]);
+    panel.setScale(0.5).setAlpha(0);
+    this.tweens.add({ targets: panel, scale: 1, alpha: 1, duration: 300, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: hint, alpha: 0.4, duration: 600, yoyo: true, repeat: -1 });
+
+    let leaving = false;
+    const go = () => {
+      if (leaving) return;
+      leaving = true;
+      const last = this.levelIndex === LEVELS.length - 1;
+      this.cameras.main.fadeOut(300);
+      this.cameras.main.once('camerafadeoutcomplete', () => {
+        if (last) this.scene.start('Ending');
+        else this.scene.start('Map', { select: this.levelIndex + 1 });
+      });
+    };
+    this.time.delayedCall(700, () => {
+      const kb = this.input.keyboard!;
+      kb.once('keydown-SPACE', go);
+      kb.once('keydown-ENTER', go);
+      this.input.once('pointerdown', go);
+    });
+  }
+
+  private banner(text: string, hold: number, yOffset = 0): void {
+    const t = this.add
+      .text(GAME_W / 2, GAME_H / 2 - 60 + yOffset, text, textStyle(48, '#fde047'))
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(150)
+      .setScale(0.3);
+    this.tweens.add({ targets: t, scale: 1, duration: 300, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: t, alpha: 0, delay: hold, duration: 400, onComplete: () => t.destroy() });
+  }
+}

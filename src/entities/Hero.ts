@@ -1,0 +1,199 @@
+import Phaser from 'phaser';
+import type { LevelScene } from '../scenes/LevelScene';
+import type { InputFrame } from '../controls';
+import { HERO_INFO, type HeroKind } from '../heroes';
+import { sfx } from '../audio';
+
+const JET_THRUST = 2700;
+const JET_MAX_UP = -300;
+const FUEL_DRAIN = 40;
+const FUEL_REGEN = 60;
+
+/**
+ * The player. One physics body that changes "suit" between Captain Acorn, Robo Dog and Robo Cat.
+ */
+export class Hero extends Phaser.Physics.Arcade.Sprite {
+  declare body: Phaser.Physics.Arcade.Body;
+
+  kind: HeroKind = 'acorn';
+  facing = 1;
+  hearts = 3;
+  readonly maxHearts = 3;
+  fuel = 100;
+  sneaking = false;
+  jetting = false;
+  frozen = false;
+
+  invulnUntil = 0;
+  private knockUntil = 0;
+  private springUntil = 0;
+  private lastShot = 0;
+  private lastDig = 0;
+  private lastGrounded = 0;
+  private jumpBufferedAt = -1000;
+  private airborneSince = 0;
+
+  constructor(
+    readonly level: LevelScene,
+    x: number,
+    y: number,
+    kind: HeroKind,
+  ) {
+    super(level, x, y, `${kind}-0`);
+    level.add.existing(this);
+    level.physics.add.existing(this);
+    this.kind = kind;
+    this.body.setSize(22, 36).setOffset(13, 12);
+    this.body.setMaxVelocity(500, 900);
+    this.setCollideWorldBounds(true);
+    this.setDepth(10);
+  }
+
+  get onGround(): boolean {
+    return this.body.blocked.down || this.body.touching.down;
+  }
+
+  setKind(kind: HeroKind): void {
+    if (kind === this.kind || this.frozen) return;
+    this.kind = kind;
+    this.sneaking = false;
+    this.anims.stop();
+    this.setTexture(`${kind}-0`);
+    this.level.puffs.explode(10, this.x, this.y);
+    if (kind === 'dog') sfx.bark();
+    else if (kind === 'cat') sfx.meow();
+    else sfx.chitter();
+  }
+
+  tick(time: number, delta: number, inp: InputFrame): void {
+    this.jetting = false;
+    if (this.frozen) {
+      this.setVelocityX(0);
+      return;
+    }
+    const b = this.body;
+    const s = Math.min(delta, 50) / 1000;
+    const onGround = this.onGround;
+    const info = HERO_INFO[this.kind];
+
+    if (onGround) {
+      this.lastGrounded = time;
+      this.airborneSince = time;
+      this.fuel = Math.min(100, this.fuel + FUEL_REGEN * s);
+    }
+
+    // Run
+    if (time > this.knockUntil) {
+      const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      this.setVelocityX(dir * info.speed * (this.sneaking ? 0.65 : 1));
+      if (dir !== 0) {
+        this.facing = dir;
+        this.setFlipX(dir < 0);
+      }
+    }
+
+    // Jump (with a little "coyote time" and input buffering so it feels forgiving)
+    if (inp.jumpPressed) this.jumpBufferedAt = time;
+    const canJump = time - this.lastGrounded < 110;
+    if (time - this.jumpBufferedAt < 130 && canJump) {
+      this.setVelocityY(-info.jump);
+      this.jumpBufferedAt = -1000;
+      this.lastGrounded = -1000;
+      this.airborneSince = time;
+      sfx.jump();
+    }
+    // Let go of jump early for a short hop
+    if (!inp.jumpHeld && b.velocity.y < -260 && time > this.springUntil) this.setVelocityY(-260);
+
+    // Captain Acorn's jetpack: keep holding jump in the air
+    if (
+      this.kind === 'acorn' &&
+      !onGround &&
+      inp.jumpHeld &&
+      this.fuel > 0 &&
+      time - this.airborneSince > 200 &&
+      time > this.springUntil
+    ) {
+      b.velocity.y = Math.max(b.velocity.y - JET_THRUST * s, JET_MAX_UP);
+      this.fuel = Math.max(0, this.fuel - FUEL_DRAIN * s);
+      this.jetting = true;
+    }
+
+    if (inp.powerPressed) this.usePower(time);
+
+    // Animation
+    if (!onGround) {
+      this.anims.stop();
+      this.setTexture(`${this.kind}-1`);
+    } else if (Math.abs(b.velocity.x) > 5) {
+      this.anims.play(`${this.kind}-run`, true);
+    } else {
+      this.anims.stop();
+      this.setTexture(`${this.kind}-0`);
+    }
+
+    if (time < this.invulnUntil) this.setAlpha(Math.floor(time / 80) % 2 ? 0.3 : 1);
+    else this.setAlpha(this.sneaking ? 0.45 : 1);
+  }
+
+  private usePower(time: number): void {
+    switch (this.kind) {
+      case 'acorn':
+        if (time - this.lastShot > 250) {
+          this.lastShot = time;
+          this.level.shootAcorn(this.x + this.facing * 22, this.y + 7, this.facing);
+          sfx.shoot();
+        }
+        break;
+      case 'dog':
+        if (time - this.lastDig > 180) {
+          this.lastDig = time;
+          this.level.dig(this);
+        }
+        break;
+      case 'cat':
+        this.sneaking = !this.sneaking;
+        sfx.sneak(this.sneaking);
+        break;
+    }
+  }
+
+  /** Bounce upward (after a stomp or a trampoline) without the short-hop cut. */
+  bounce(vy: number): void {
+    this.setVelocityY(vy);
+    this.springUntil = this.level.time.now + 300;
+    this.airborneSince = this.level.time.now;
+  }
+
+  /** Returns true if the hit landed. */
+  hurt(fromX: number): boolean {
+    const now = this.level.time.now;
+    if (now < this.invulnUntil || this.frozen || this.sneaking) return false;
+    this.hearts--;
+    this.invulnUntil = now + 1500;
+    this.knockUntil = now + 300;
+    const dir = this.x < fromX ? -1 : 1;
+    this.setVelocity(dir * 260, -320);
+    sfx.hurt();
+    this.level.cameras.main.shake(120, 0.006);
+    if (this.hearts <= 0) this.level.playerOutOfHearts();
+    return true;
+  }
+
+  /** Shoved back by a laser: no damage, just can't pass. */
+  pushBack(fromX: number): void {
+    const now = this.level.time.now;
+    this.knockUntil = now + 250;
+    const dir = this.x < fromX ? -1 : 1;
+    this.setVelocity(dir * 300, -200);
+  }
+
+  revive(x: number, y: number): void {
+    this.setPosition(x, y);
+    this.setVelocity(0, 0);
+    this.frozen = false;
+    this.setVisible(true);
+    this.body.setEnable(true);
+    this.invulnUntil = this.level.time.now + 1500;
+  }
+}
