@@ -51,6 +51,10 @@ export class HudScene extends Phaser.Scene {
       const c = this.add.circle(x, y, r, 0xffffff, 0.22).setStrokeStyle(4, 0xffffff, 0.6);
       c.setInteractive();
       c.on('pointerdown', () => (touch[key] = true));
+      // Sliding a finger onto a button without lifting it should press that button too.
+      c.on('pointerover', (p: Phaser.Input.Pointer) => {
+        if (p.isDown) touch[key] = true;
+      });
       c.on('pointerup', () => (touch[key] = false));
       c.on('pointerout', () => (touch[key] = false));
       this.touchUi.add(c);

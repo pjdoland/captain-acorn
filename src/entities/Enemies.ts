@@ -129,7 +129,7 @@ export class Pigeon extends Enemy {
   preUpdate(time: number, delta: number): void {
     super.preUpdate(time, delta);
     if (this.dead) return;
-    const now = this.level.time.now;
+    const now = this.level.clock;
     const p = this.level.player;
     switch (this.mode) {
       case 'patrol': {

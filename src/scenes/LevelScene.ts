@@ -25,6 +25,8 @@ export class LevelScene extends Phaser.Scene {
   chainsGot = 0;
   chainsTotal = 0;
   finished = false;
+  /** Level clock in ms. Starts at 0 each level and only advances while the level is running (not while paused). */
+  clock = 0;
 
   puffs!: Emitter;
   sparks!: Emitter;
@@ -56,6 +58,7 @@ export class LevelScene extends Phaser.Scene {
   init(data: { index?: number; kind?: HeroKind }): void {
     this.levelIndex = Phaser.Math.Clamp(data?.index ?? 0, 0, LEVELS.length - 1);
     this.startKind = data?.kind ?? 'acorn';
+    this.clock = 0;
     this.chainsGot = 0;
     this.chainsTotal = 0;
     this.finished = false;
@@ -295,8 +298,10 @@ export class LevelScene extends Phaser.Scene {
   // ------------------------------------------------------------ loop
 
   update(_gameTime: number, delta: number): void {
-    // Always use the scene clock (this.time.now), which restarts with each level and pauses with it.
-    const time = this.time.now;
+    // Gameplay timers use this.clock rather than this.time.now: Phaser's scene clock jumps forward
+    // by the length of a pause on resume, which would expire every timer at once.
+    this.clock += Math.min(delta, 50);
+    const time = this.clock;
     const cam = this.cameras.main;
     for (const { sprite, factor } of this.bg) sprite.tilePositionX = cam.scrollX * factor;
     if (this.finished) return;
@@ -374,7 +379,8 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private onPickup(item: Sprite): void {
-    if (!item.active) return;
+    // After the exit is touched the score is already saved, so stop collecting.
+    if (!item.active || this.finished) return;
     const type = item.getData('type') as string;
     const p = this.player;
     if (type === 'chain') {
@@ -405,7 +411,7 @@ export class LevelScene extends Phaser.Scene {
   private onLaser(zone: Phaser.GameObjects.Zone): void {
     if (this.player.sneaking || this.player.frozen) return;
     this.player.pushBack(zone.x);
-    const now = this.time.now;
+    const now = this.clock;
     if (now > this.nextZap) {
       sfx.zap();
       this.sparks.explode(6, zone.x, this.player.y);
@@ -415,7 +421,9 @@ export class LevelScene extends Phaser.Scene {
 
   private onTramp(t: Sprite): void {
     const p = this.player;
-    if (!p.body.blocked.down && !p.body.touching.down) return;
+    // This runs inside a real collision, so touching is reliable here (Phaser sets touching, not blocked,
+    // for static bodies). Requiring both sides rules out stray flags from overlap-only objects.
+    if (!p.body.touching.down || !(t.body as Phaser.Physics.Arcade.StaticBody).touching.up) return;
     p.bounce(-880);
     sfx.boing();
     this.tweens.add({ targets: t, scaleY: 0.6, duration: 80, yoyo: true });

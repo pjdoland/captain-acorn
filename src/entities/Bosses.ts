@@ -43,7 +43,7 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
 
   protected setMode(mode: string, duration = 0): void {
     this.mode = mode;
-    this.modeUntil = this.level.time.now + duration;
+    this.modeUntil = this.level.clock + duration;
     this.vulnerable = mode === 'tired';
     if (mode === 'tired') this.dmgThisRest = 0;
     this.setAngle(0);
@@ -67,7 +67,7 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
 
   /** Returns true if the hit did damage. */
   takeHit(n: number): boolean {
-    const now = this.level.time.now;
+    const now = this.level.clock;
     if (this.dead || !this.vulnerable || now < this.hitUntil) return false;
     this.hp = Math.max(0, this.hp - n);
     this.dmgThisRest += n;
@@ -103,7 +103,7 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
   preUpdate(time: number, delta: number): void {
     super.preUpdate(time, delta);
     if (this.dead) return;
-    this.think(this.level.time.now);
+    this.think(this.level.clock);
     this.setFlipX(this.dir < 0);
     this.wasAir = !this.onGround;
   }

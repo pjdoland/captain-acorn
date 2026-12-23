@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { generateArt, createAnims } from '../art';
+import { LEVELS } from '../levels';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -10,8 +11,10 @@ export class BootScene extends Phaser.Scene {
     generateArt(this);
     createAnims(this);
     const params = new URLSearchParams(window.location.search);
-    const level = params.get('level');
-    if (level !== null) this.scene.start('Level', { index: Number(level) });
+    // ?level=N (0-based) jumps straight to a level; anything else falls back to the title screen.
+    const raw = params.get('level');
+    const index = raw !== null && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
+    if (Number.isInteger(index) && index >= 0 && index < LEVELS.length) this.scene.start('Level', { index });
     else this.scene.start('Title');
   }
 }

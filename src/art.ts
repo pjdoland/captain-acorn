@@ -40,9 +40,19 @@ function ellipse(c: C, x: number, y: number, rx: number, ry: number, fill: strin
   c.ellipse(x, y, rx, ry, rot, 0, TAU);
   finish(c, fill, lw);
 }
+/** Rounded-rectangle path. Uses arcTo instead of ctx.roundRect, which older tablets' browsers lack. */
+function roundRectPath(c: C, x: number, y: number, w: number, h: number, r: number): void {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  c.moveTo(x + rr, y);
+  c.arcTo(x + w, y, x + w, y + h, rr);
+  c.arcTo(x + w, y + h, x, y + h, rr);
+  c.arcTo(x, y + h, x, y, rr);
+  c.arcTo(x, y, x + w, y, rr);
+  c.closePath();
+}
 function rrect(c: C, x: number, y: number, w: number, h: number, r: number, fill: string, lw = 2.5): void {
   c.beginPath();
-  c.roundRect(x, y, w, h, r);
+  roundRectPath(c, x, y, w, h, r);
   finish(c, fill, lw);
 }
 function poly(c: C, pts: number[], fill: string, lw = 2.5): void {

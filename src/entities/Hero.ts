@@ -26,7 +26,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
 
   invulnUntil = 0;
   private knockUntil = 0;
-  private springUntil = 0;
+  private springing = false;
+  private bounceGraceUntil = 0;
   private lastShot = 0;
   private lastDig = 0;
   private lastGrounded = 0;
@@ -50,7 +51,9 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   }
 
   get onGround(): boolean {
-    return this.body.blocked.down || this.body.touching.down;
+    // blocked.down only: touching.down is also set by overlap-only objects (pickups, checkpoint columns),
+    // which would allow mid-air jumps.
+    return this.body.blocked.down;
   }
 
   setKind(kind: HeroKind): void {
@@ -75,6 +78,10 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     const s = Math.min(delta, 50) / 1000;
     const onGround = this.onGround;
     const info = HERO_INFO[this.kind];
+
+    // A bounce keeps its full height until it reaches the top.
+    // (Don't also end it on onGround: the frame a bounce starts, the hero is still standing.)
+    if (this.springing && b.velocity.y >= 0) this.springing = false;
 
     if (onGround) {
       this.lastGrounded = time;
@@ -103,7 +110,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       sfx.jump();
     }
     // Let go of jump early for a short hop
-    if (!inp.jumpHeld && b.velocity.y < -260 && time > this.springUntil) this.setVelocityY(-260);
+    if (!inp.jumpHeld && b.velocity.y < -260 && !this.springing) this.setVelocityY(-260);
 
     // Captain Acorn's jetpack: keep holding jump in the air
     if (
@@ -112,7 +119,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       inp.jumpHeld &&
       this.fuel > 0 &&
       time - this.airborneSince > 200 &&
-      time > this.springUntil
+      !this.springing
     ) {
       b.velocity.y = Math.max(b.velocity.y - JET_THRUST * s, JET_MAX_UP);
       this.fuel = Math.max(0, this.fuel - FUEL_DRAIN * s);
@@ -161,14 +168,16 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   /** Bounce upward (after a stomp or a trampoline) without the short-hop cut. */
   bounce(vy: number): void {
     this.setVelocityY(vy);
-    this.springUntil = this.level.time.now + 300;
-    this.airborneSince = this.level.time.now;
+    this.springing = true;
+    this.airborneSince = this.level.clock;
+    // Right after a bounce the hero can still overlap the enemy it bounced on; don't count that as a hit.
+    this.bounceGraceUntil = this.level.clock + 250;
   }
 
   /** Returns true if the hit landed. */
   hurt(fromX: number): boolean {
-    const now = this.level.time.now;
-    if (now < this.invulnUntil || this.frozen || this.sneaking) return false;
+    const now = this.level.clock;
+    if (now < this.invulnUntil || now < this.bounceGraceUntil || this.frozen || this.sneaking) return false;
     this.hearts--;
     this.invulnUntil = now + 1500;
     this.knockUntil = now + 300;
@@ -182,7 +191,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
 
   /** Shoved back by a laser: no damage, just can't pass. */
   pushBack(fromX: number): void {
-    const now = this.level.time.now;
+    const now = this.level.clock;
     this.knockUntil = now + 250;
     const dir = this.x < fromX ? -1 : 1;
     this.setVelocity(dir * 300, -200);
@@ -194,6 +203,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.frozen = false;
     this.setVisible(true);
     this.body.setEnable(true);
-    this.invulnUntil = this.level.time.now + 1500;
+    this.springing = false;
+    this.invulnUntil = this.level.clock + 1500;
   }
 }
