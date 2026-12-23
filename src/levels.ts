@@ -6,23 +6,36 @@
  *   !  laser beam (Cat sneaks through)        T  trampoline (2 tiles wide)
  *   c  golden chain     h  heart              f  jetpack fuel
  *   S  start            C  checkpoint         E  exit flag           B  boss spawn
- *   b  baby croc        a  armored baby croc  p  robot pigeon
+ *   X  cracked rock (Acorn's acorns break it)
+ *   b  baby croc        a  armored baby croc  p  flyer (pigeon, fish or vulture, by world)
+ *   k  robo crab        j  jellyfish          m  mummy               s  scarab beetle
  *   1/2/3  hint sign showing Acorn / Dog / Cat
+ *
+ * World 3 is underwater (water: true): everyone swims, and '!' barriers are electric.
  *
  * Rows go 0 (top) to 16 (bottom). Normal ground top is row 13, so things on the ground sit in row 12.
  */
 
+export type WorldId = 1 | 2 | 3 | 4;
+export type BossKind = 'turkey' | 'croc' | 'shark' | 'sphinx';
+
 export interface LevelDef {
   id: string;
-  world: 1 | 2;
+  world: WorldId;
   name: string;
-  boss?: 'turkey' | 'croc';
+  boss?: BossKind;
+  /** Underwater level: heroes swim instead of jumping. */
+  water?: boolean;
+  /** Indoors (inside a pyramid): the background is dimmed. */
+  indoor?: boolean;
   rows: string[];
 }
 
-export const WORLD_NAMES: Record<1 | 2, string> = {
+export const WORLD_NAMES: Record<WorldId, string> = {
   1: 'City Rooftops',
   2: 'School Playground',
+  3: 'Underwater Reef',
+  4: 'Desert Pyramids',
 };
 
 const H = 17;
@@ -50,11 +63,18 @@ class LB {
     for (let i = 0; i < n; i++) this.set(x + i, y, 'c');
     return this;
   }
-  dirtWall(x: number, w = 2, groundTop = 13): this {
-    return this.rect(x, 0, w, groundTop, 'D');
+  chainsV(x: number, y: number, n: number): this {
+    for (let i = 0; i < n; i++) this.set(x, y + i, 'c');
+    return this;
   }
-  laser(x: number, groundTop = 13): this {
-    return this.rect(x, 0, 1, groundTop, '!');
+  dirtWall(x: number, w = 2, groundTop = 13, top = 0): this {
+    return this.rect(x, top, w, groundTop - top, 'D');
+  }
+  crackWall(x: number, w = 2, groundTop = 13, top = 0): this {
+    return this.rect(x, top, w, groundTop - top, 'X');
+  }
+  laser(x: number, groundTop = 13, top = 0): this {
+    return this.rect(x, top, 1, groundTop - top, '!');
   }
   rows(): string[] {
     return this.g.map((r) => r.join(''));
@@ -151,6 +171,95 @@ function bigSandbox(): string[] {
   return b.rows();
 }
 
+// ---------------------------------------------------------------- World 3: Underwater Reef
+
+function bubbleBay(): string[] {
+  const b = new LB(110);
+  b.ground(0, 110).set(2, 12, 'S').chains(6, 10, 4).chains(10, 6, 3).set(16, 6, 'p');
+  b.ground(18, 4, 11).plat(24, 8, 4).chains(24, 7, 4).set(28, 12, 'k').set(32, 7, 'j');
+  b.set(36, 12, 'C').chainsV(40, 3, 6).set(44, 5, 'j').set(48, 9, 'j');
+  b.set(52, 12, '1').crackWall(56).chains(60, 12, 4).set(64, 5, 'p').set(66, 12, 'k');
+  b.ground(70, 6, 10).chains(70, 9, 6).set(78, 12, 'C').set(82, 6, 'j').set(88, 4, 'p').set(92, 12, 'k');
+  b.chains(95, 4, 5).set(104, 12, 'E');
+  return b.rows();
+}
+
+function jellyfishJungle(): string[] {
+  const b = new LB(120);
+  b.ground(0, 120).set(2, 12, 'S').set(10, 8, 'j').set(14, 5, 'j').set(18, 9, 'j').chainsV(16, 2, 4);
+  b.set(22, 12, '2').dirtWall(26).set(30, 12, 'k').set(33, 12, 'C').set(38, 5, 'p').plat(40, 8, 5).chains(40, 7, 5);
+  b.set(46, 12, '3').laser(50).chains(53, 12, 3).set(56, 6, 'j').set(60, 10, 'j').set(58, 12, 'k');
+  b.ground(64, 5, 10).chains(64, 9, 5).set(70, 12, 'C').set(74, 4, 'p').set(80, 8, 'p');
+  b.set(84, 12, '1').crackWall(87).chains(91, 6, 4).set(95, 7, 'j').set(98, 12, 'k').chains(102, 12, 5).set(112, 12, 'E');
+  return b.rows();
+}
+
+function sunkenShip(): string[] {
+  const b = new LB(130);
+  b.ground(0, 130).set(2, 12, 'S').chains(5, 9, 3).set(10, 5, 'p');
+  b.ground(14, 30, 10).rect(20, 5, 8, 5, '#').chains(21, 4, 6).set(32, 9, 'k').set(38, 9, 'k');
+  b.set(46, 12, '2').dirtWall(49).set(53, 12, 'C').set(57, 6, 'j').set(61, 9, 'j');
+  b.set(64, 12, '3').laser(67).chains(70, 12, 4).set(74, 5, 'p').set(78, 12, 'k');
+  b.set(82, 12, 'C').set(86, 12, '1').crackWall(89).chainsV(94, 3, 6).set(98, 5, 'j').set(102, 9, 'j').set(106, 6, 'p');
+  b.plat(108, 8, 4).chains(108, 7, 4).set(114, 12, 'k').chains(118, 12, 4).set(124, 12, 'E');
+  return b.rows();
+}
+
+function sharkReef(): string[] {
+  const b = new LB(30);
+  b.ground(0, 30).rect(0, 0, 1, 13, '#').rect(29, 0, 1, 13, '#');
+  b.plat(4, 9, 4).plat(22, 9, 4);
+  b.set(3, 12, 'S').set(20, 6, 'B').set(15, 4, 'h');
+  return b.rows();
+}
+
+// ---------------------------------------------------------------- World 4: Desert Pyramids
+
+function desertDunes(): string[] {
+  const b = new LB(125);
+  b.ground(0, 24).set(2, 12, 'S').chains(6, 12, 4).set(14, 12, 's').chains(17, 10, 3);
+  b.ground(27, 14, 12).set(35, 11, 'm').plat(30, 8, 3).chains(30, 7, 3);
+  b.ground(44, 22).set(46, 12, 'C').set(52, 6, 'p').set(55, 12, 's').set(59, 12, 'm');
+  b.rect(62, 12, 1, 1, '#').rect(63, 11, 1, 2, '#').rect(64, 10, 1, 3, '#').chains(64, 9, 1);
+  b.ground(69, 10, 11).chains(70, 10, 6);
+  b.ground(82, 43).set(84, 12, 'C').set(88, 12, '2').dirtWall(91).set(96, 12, 'm').set(102, 12, 's');
+  b.set(105, 5, 'p').chains(108, 12, 5).set(118, 12, 'E');
+  return b.rows();
+}
+
+function pyramidSteps(): string[] {
+  const b = new LB(130);
+  b.ground(0, 30).set(2, 12, 'S').chains(6, 12, 3).set(11, 12, 'm').set(15, 6, 'p');
+  b.ground(18, 3, 12).ground(21, 3, 11).ground(24, 3, 10).ground(27, 3, 9).chains(19, 10, 2).chains(25, 8, 2);
+  b.ground(30, 8, 8).set(31, 7, 'C').set(34, 7, '1');
+  b.ground(38, 10, 2).chains(39, 1, 8);
+  b.ground(48, 25).set(52, 12, 'm').set(57, 12, 'm').set(61, 12, '3').laser(64).chains(66, 12, 4);
+  b.ground(76, 54).set(78, 12, 'C').set(82, 12, 's').set(86, 5, 'p').set(90, 12, 'm').plat(92, 9, 4).chains(92, 8, 4);
+  b.set(98, 12, '2').dirtWall(101).set(105, 12, 'h').set(110, 12, 'm').set(114, 12, 's').chains(117, 12, 5).set(124, 12, 'E');
+  return b.rows();
+}
+
+function mummyTomb(): string[] {
+  const b = new LB(130);
+  b.rect(0, 0, 130, 2, '#');
+  b.ground(0, 40).ground(43, 42).ground(88, 42);
+  b.set(2, 12, 'S').chains(6, 12, 4).set(12, 12, 'm').set(16, 12, 's').plat(18, 6, 4).chains(18, 5, 4);
+  b.set(24, 12, '2').dirtWall(27, 2, 13, 2).set(32, 12, 'm').set(34, 12, 'C');
+  b.set(46, 12, '3').laser(49, 13, 2).chains(51, 12, 3).set(55, 12, 'm').set(58, 4, 'p').set(60, 12, 'm');
+  b.set(64, 12, 'C').set(66, 12, 'f').set(67, 12, '1').ground(70, 8, 5).chains(71, 4, 6).set(80, 12, 's').set(83, 12, 'm');
+  b.set(90, 12, 'C').set(92, 12, 'h').set(96, 12, 's').set(100, 12, 'm').plat(103, 9, 4).chains(103, 8, 4);
+  b.set(110, 12, 'm').chains(114, 12, 5).set(124, 12, 'E');
+  return b.rows();
+}
+
+function sphinxSands(): string[] {
+  const b = new LB(30);
+  b.ground(0, 30).rect(0, 0, 1, 13, '#').rect(29, 0, 1, 13, '#');
+  b.plat(3, 9, 4).plat(23, 9, 4).plat(11, 6, 8);
+  b.set(3, 12, 'S').set(21, 12, 'B').set(15, 5, 'h');
+  return b.rows();
+}
+
 export const LEVELS: LevelDef[] = [
   { id: '1-1', world: 1, name: 'Rooftop Run', rows: rooftopRun() },
   { id: '1-2', world: 1, name: 'Pigeon Alley', rows: pigeonAlley() },
@@ -160,6 +269,14 @@ export const LEVELS: LevelDef[] = [
   { id: '2-2', world: 2, name: 'Jungle Gym', rows: jungleGym() },
   { id: '2-3', world: 2, name: "Croc's Hideout", rows: crocsHideout() },
   { id: '2-4', world: 2, name: 'The Crocodile!', boss: 'croc', rows: bigSandbox() },
+  { id: '3-1', world: 3, name: 'Bubble Bay', water: true, rows: bubbleBay() },
+  { id: '3-2', world: 3, name: 'Jellyfish Jungle', water: true, rows: jellyfishJungle() },
+  { id: '3-3', world: 3, name: 'Sunken Ship', water: true, rows: sunkenShip() },
+  { id: '3-4', world: 3, name: 'Robo Shark!', boss: 'shark', water: true, rows: sharkReef() },
+  { id: '4-1', world: 4, name: 'Desert Dunes', rows: desertDunes() },
+  { id: '4-2', world: 4, name: 'Pyramid Steps', rows: pyramidSteps() },
+  { id: '4-3', world: 4, name: 'Mummy Tomb', indoor: true, rows: mummyTomb() },
+  { id: '4-4', world: 4, name: 'Robo Sphinx!', boss: 'sphinx', rows: sphinxSands() },
 ];
 
 export const BOSS_CHAINS = 10;

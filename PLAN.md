@@ -49,6 +49,22 @@ The Crocodile wants every golden chain in town for himself. With his helper, the
 3. **Croc's Hideout**: under the playground, uses all three heroes.
 4. **Final Boss: The Crocodile** in the big sandbox. Get all the chains back.
 
+### World 3: Underwater Reef
+Everyone wears scuba gear (mask, air tank, flippers). Tap or hold jump to swim up; let go to sink slowly.
+Acorn's acorns break cracked rock, Dog digs through sand, and Cat sneaks through electric barriers.
+Enemies: robo crabs, jellyfish, robo fish.
+1. **Bubble Bay**: learn to swim; first cracked-rock wall.
+2. **Jellyfish Jungle**: jellyfish, sand wall, electric barrier.
+3. **Sunken Ship**: all three heroes.
+4. **Boss: Robo Shark**. Cruises, charges, and sinks to the sea floor dizzy after a bonk. Calls robo fish.
+
+### World 4: Desert Pyramids
+Enemies: mummies (the first stomp unwraps them), scarab beetles, robo vultures.
+1. **Desert Dunes**: gaps, mummies, a sand wall.
+2. **Pyramid Steps**: climb the pyramid; jetpack wall; laser trap.
+3. **Mummy Tomb**: inside a pyramid; all three heroes.
+4. **Final Boss: Robo Sphinx**. Shoots laser orbs from its eyes, pounces, and calls mummies.
+
 ## Rules (built for a 5-year-old)
 
 - **3 hearts.** Getting bumped loses one heart.
@@ -132,7 +148,7 @@ Play-test with Evan after each milestone and adjust.
 
 ### Status (2026-12-22)
 
-Milestones 1 through 9 are built: all 8 levels, both bosses, hero switching and powers, touch controls, title screen, world map, saving, and synthesized sound effects. Milestone 10 (real art) is still open; everything uses code-drawn placeholder art for now.
+Milestones 1 through 9 are built: all 16 levels across 4 worlds, all 4 bosses, hero switching and powers, touch controls, title screen, world map, saving, and synthesized sound effects. Milestone 10 (real art) is still open; everything uses code-drawn placeholder art for now.
 
 ## Questions for Later (ask Evan)
 

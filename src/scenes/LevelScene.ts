@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { TILE, GAME_W, GAME_H, textStyle } from '../constants';
-import { LEVELS, BOSS_CHAINS, chainCount, type LevelDef } from '../levels';
+import { LEVELS, BOSS_CHAINS, chainCount, type LevelDef, type WorldId } from '../levels';
 import { Hero } from '../entities/Hero';
-import { Enemy, BabyCroc, Pigeon } from '../entities/Enemies';
-import { Boss, RobotTurkey, Crocodile } from '../entities/Bosses';
+import { Enemy, Walker, Flyer, Jelly, type WalkerKind, type FlyerKind } from '../entities/Enemies';
+import { Boss, RobotTurkey, Crocodile, RoboShark, RoboSphinx } from '../entities/Bosses';
 import { Controls, resetTouch } from '../controls';
 import { HERO_KINDS, type HeroKind } from '../heroes';
 import { sfx, toggleMute } from '../audio';
@@ -11,9 +11,17 @@ import { recordLevel } from '../save';
 
 type Sprite = Phaser.Physics.Arcade.Sprite;
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
-type Obj = Phaser.Types.Physics.Arcade.GameObjectWithBody | Phaser.Tilemaps.Tile;
-
 const SIGN_HERO: Record<string, HeroKind> = { '1': 'acorn', '2': 'dog', '3': 'cat' };
+const WALKER_CHARS: Record<string, WalkerKind> = { b: 'croc', a: 'croca', k: 'crab', m: 'mummy', s: 'scarab' };
+const FLYER_BY_WORLD: Record<WorldId, FlyerKind> = { 1: 'pigeon', 2: 'pigeon', 3: 'fish', 4: 'vulture' };
+const DIRT_TINT: Record<WorldId, number> = { 1: 0xc08457, 2: 0xfcd34d, 3: 0xfef3c7, 4: 0xfde68a };
+
+/** Tile indexes in each world's tileset. */
+const T_TOP = 0;
+const T_FILL = 1;
+const T_PLATFORM = 2;
+const T_DIRT = 3;
+const T_CRACKED = 4;
 
 export class LevelScene extends Phaser.Scene {
   levelIndex = 0;
@@ -31,7 +39,9 @@ export class LevelScene extends Phaser.Scene {
   puffs!: Emitter;
   sparks!: Emitter;
   stars!: Emitter;
+  bubbles!: Emitter;
   private dirt!: Emitter;
+  private rocks!: Emitter;
   private flames!: Emitter;
 
   private acorns!: Phaser.Physics.Arcade.Group;
@@ -125,14 +135,16 @@ export class LevelScene extends Phaser.Scene {
       const sprite = this.add.tileSprite(0, 0, GAME_W, GAME_H, key).setOrigin(0).setScrollFactor(0).setDepth(depth);
       this.bg.push({ sprite, factor });
     }
+    if (this.def.indoor) this.add.rectangle(0, 0, GAME_W, GAME_H, 0x1c1206, 0.6).setOrigin(0).setScrollFactor(0).setDepth(-5);
   }
 
   private createMap(rows: string[]): void {
     const data = rows.map((r, y) =>
       Array.from(r, (ch, x) => {
-        if (ch === '#') return y > 0 && rows[y - 1][x] === '#' ? 1 : 0;
-        if (ch === '=') return 2;
-        if (ch === 'D') return 3;
+        if (ch === '#') return y > 0 && rows[y - 1][x] === '#' ? T_FILL : T_TOP;
+        if (ch === '=') return T_PLATFORM;
+        if (ch === 'D') return T_DIRT;
+        if (ch === 'X') return T_CRACKED;
         return -1;
       }),
     );
@@ -140,10 +152,10 @@ export class LevelScene extends Phaser.Scene {
     const tiles = map.addTilesetImage('tiles', `tiles${this.def.world}`, TILE, TILE, 0, 0)!;
     this.layer = map.createLayer(0, tiles, 0, 0)!;
     this.layer.setDepth(2);
-    this.layer.setCollision([0, 1, 3]);
+    this.layer.setCollision([T_TOP, T_FILL, T_DIRT, T_CRACKED]);
     // One-way platforms: you can jump up through them and land on top.
     this.layer.forEachTile((t) => {
-      if (t.index === 2) t.setCollision(false, false, true, false);
+      if (t.index === T_PLATFORM) t.setCollision(false, false, true, false);
     });
     this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
     this.physics.world.setBoundsCollision(true, true, true, false);
@@ -164,7 +176,13 @@ export class LevelScene extends Phaser.Scene {
       .particles(0, 0, 'star', { ...base, lifespan: 700, speedY: { min: -60, max: -30 }, speedX: { min: -40, max: 40 }, scale: { start: 1, end: 0.3 }, alpha: { start: 1, end: 0 }, rotate: { min: 0, max: 360 } })
       .setDepth(20);
     this.dirt = this.add
-      .particles(0, 0, 'puff', { ...base, speed: { min: 60, max: 180 }, gravityY: 500, scale: { start: 0.9, end: 0.2 }, tint: this.def.world === 1 ? 0xc08457 : 0xfcd34d })
+      .particles(0, 0, 'puff', { ...base, speed: { min: 60, max: 180 }, gravityY: 500, scale: { start: 0.9, end: 0.2 }, tint: DIRT_TINT[this.def.world] })
+      .setDepth(20);
+    this.rocks = this.add
+      .particles(0, 0, 'rock-bit', { ...base, lifespan: 600, speed: { min: 90, max: 220 }, gravityY: 700, rotate: { min: 0, max: 360 } })
+      .setDepth(20);
+    this.bubbles = this.add
+      .particles(0, 0, 'bubble', { ...base, lifespan: 1400, speedY: { min: -90, max: -50 }, speedX: { min: -15, max: 15 }, scale: { start: 0.8, end: 1.3 }, alpha: { start: 0.9, end: 0 } })
       .setDepth(20);
     this.flames = this.add
       .particles(0, 0, 'puff', { ...base, lifespan: 260, speedY: { min: 90, max: 170 }, speedX: { min: -25, max: 25 }, scale: { start: 0.8, end: 0 }, tint: [0xf97316, 0xfacc15, 0xef4444] })
@@ -202,10 +220,16 @@ export class LevelScene extends Phaser.Scene {
             break;
           case 'b':
           case 'a':
-            this.addEnemy(new BabyCroc(this, px, py, ch === 'a'));
+          case 'k':
+          case 'm':
+          case 's':
+            this.addEnemy(new Walker(this, px, py, WALKER_CHARS[ch]));
             break;
           case 'p':
-            this.addEnemy(new Pigeon(this, px, py));
+            this.addEnemy(new Flyer(this, px, py, FLYER_BY_WORLD[this.def.world]));
+            break;
+          case 'j':
+            this.addEnemy(new Jelly(this, px, py));
             break;
           case 'T': {
             const t = this.tramps.create(px + TILE / 2, floor - 11, 'tramp') as Sprite;
@@ -213,7 +237,7 @@ export class LevelScene extends Phaser.Scene {
             break;
           }
           case 'B':
-            this.boss = this.def.boss === 'croc' ? new Crocodile(this, px, floor - 55) : new RobotTurkey(this, px, floor - 64);
+            this.boss = this.createBoss(px, py, floor);
             break;
           case '1':
           case '2':
@@ -224,6 +248,20 @@ export class LevelScene extends Phaser.Scene {
       });
     });
     this.createLasers(rows);
+  }
+
+  private createBoss(px: number, py: number, floor: number): Boss {
+    switch (this.def.boss) {
+      case 'croc':
+        return new Crocodile(this, px, floor - 55);
+      case 'shark':
+        return new RoboShark(this, px, py);
+      case 'sphinx':
+        return new RoboSphinx(this, px, floor - 70);
+      case 'turkey':
+      default:
+        return new RobotTurkey(this, px, floor - 64);
+    }
   }
 
   private createSign(x: number, floor: number, kind: HeroKind): void {
@@ -246,6 +284,8 @@ export class LevelScene extends Phaser.Scene {
         const px = x * TILE + TILE / 2;
         const h = (y - top) * TILE;
         const beam = this.add.tileSprite(px, top * TILE, TILE, h, 'laser').setOrigin(0.5, 0).setDepth(4);
+        // Underwater these are electric barriers.
+        if (this.def.water) beam.setTint(0xfde047);
         this.tweens.add({ targets: beam, alpha: 0.55, duration: 120, yoyo: true, repeat: -1 });
         this.add.image(px, y * TILE - 6, 'laser-base').setDepth(4);
         const zone = this.add.zone(px, top * TILE + h / 2, 14, h);
@@ -273,7 +313,7 @@ export class LevelScene extends Phaser.Scene {
     this.physics.add.collider(this.enemies, this.layer, undefined, (e) => (e as Enemy).walker, this);
     this.physics.add.collider(p, this.tramps, (_p, t) => this.onTramp(t as Sprite));
     this.physics.add.overlap(p, this.enemies, (_p, e) => this.onPlayerEnemy(e as Enemy));
-    this.physics.add.collider(this.acorns, this.layer, (a) => this.popAcorn(a as Sprite));
+    this.physics.add.collider(this.acorns, this.layer, (a, t) => this.onAcornTile(a as Sprite, t as Phaser.Tilemaps.Tile));
     this.physics.add.overlap(this.acorns, this.enemies, (a, e) => this.onAcornEnemy(a as Sprite, e as Enemy));
     this.physics.add.overlap(p, this.pickups, (_p, item) => this.onPickup(item as Sprite));
     this.physics.add.collider(this.burst, this.layer);
@@ -288,7 +328,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.boss) {
       const boss = this.boss;
       // Bosses ignore one-way platforms so they stay on the arena floor.
-      this.physics.add.collider(boss, this.layer, undefined, (_b, t) => (t as Phaser.Tilemaps.Tile).index !== 2, this);
+      this.physics.add.collider(boss, this.layer, undefined, (_b, t) => (t as Phaser.Tilemaps.Tile).index !== T_PLATFORM, this);
       this.physics.add.overlap(p, boss, () => this.onPlayerBoss(boss));
       // Sprite first, group second: Phaser passes (sprite, groupChild) to the callback.
       this.physics.add.overlap(boss, this.acorns, (_b, a) => this.onAcornBoss(a as Sprite, boss));
@@ -436,6 +476,26 @@ export class LevelScene extends Phaser.Scene {
     a.setVelocityX(dir * 560).setDepth(8);
     a.setAngularVelocity(dir * 720);
     this.time.delayedCall(700, () => a.active && a.destroy());
+    // Pressed right up against a wall, the acorn can start inside a tile, where Phaser never reports
+    // a collision. Check the tile just ahead of the spawn point directly.
+    const ahead = this.layer.getTileAtWorldXY(x + dir * 8, y);
+    if (ahead && ahead.collides && ahead.index !== T_PLATFORM) this.onAcornTile(a, ahead);
+  }
+
+  /** Acorns break cracked rock: the tile hit plus the ones just above and below. */
+  private onAcornTile(a: Sprite, tile: Phaser.Tilemaps.Tile): void {
+    if (a.active && tile.index === T_CRACKED) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const t = this.layer.getTileAt(tile.x, tile.y + dy);
+        if (t && t.index === T_CRACKED) {
+          this.layer.removeTileAt(tile.x, tile.y + dy);
+          this.rocks.explode(6, tile.x * TILE + TILE / 2, (tile.y + dy) * TILE + TILE / 2);
+        }
+      }
+      sfx.crack();
+      this.cameras.main.shake(80, 0.004);
+    }
+    this.popAcorn(a);
   }
 
   private popAcorn(a: Sprite): void {
@@ -452,7 +512,7 @@ export class LevelScene extends Phaser.Scene {
     let dug = 0;
     const tryDig = (tx: number, ty: number) => {
       const t = L.getTileAt(tx, ty);
-      if (t && t.index === 3) {
+      if (t && t.index === T_DIRT) {
         L.removeTileAt(tx, ty);
         this.dirt.explode(8, tx * TILE + TILE / 2, ty * TILE + TILE / 2);
         dug++;
@@ -483,11 +543,31 @@ export class LevelScene extends Phaser.Scene {
     e.destroy();
   }
 
-  summonBabies(): void {
+  /** Laser orb from the Robo Sphinx's eyes, aimed at a point. Shares the egg group (hurts, breaks on walls). */
+  fireOrb(x: number, y: number, tx: number, ty: number): void {
+    const o = this.eggs.create(x, y, 'orb') as Sprite;
+    (o.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+    const a = Phaser.Math.Angle.Between(x, y, tx, ty);
+    o.setVelocity(Math.cos(a) * 230, Math.sin(a) * 230).setDepth(7);
+    sfx.zap();
+  }
+
+  /** Bosses call helpers: two minions drop in from the arena's top corners. */
+  summon(kind: 'croc' | 'fish' | 'mummy'): void {
     const alive = this.enemies.getChildren().filter((c) => !(c as Enemy).dead).length;
     if (alive >= 4) return;
-    this.addEnemy(new BabyCroc(this, 3 * TILE, 2 * TILE, false));
-    this.addEnemy(new BabyCroc(this, this.worldW - 3 * TILE, 2 * TILE, true));
+    const left = 3 * TILE;
+    const right = this.worldW - 3 * TILE;
+    if (kind === 'fish') {
+      this.addEnemy(new Flyer(this, left, 4 * TILE, 'fish'));
+      this.addEnemy(new Flyer(this, right, 4 * TILE, 'fish'));
+    } else if (kind === 'mummy') {
+      this.addEnemy(new Walker(this, left, 2 * TILE, 'mummy'));
+      this.addEnemy(new Walker(this, right, 2 * TILE, 'scarab'));
+    } else {
+      this.addEnemy(new Walker(this, left, 2 * TILE, 'croc'));
+      this.addEnemy(new Walker(this, right, 2 * TILE, 'croca'));
+    }
   }
 
   onBossDefeated(x: number, y: number): void {

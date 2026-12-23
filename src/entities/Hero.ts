@@ -8,6 +8,14 @@ const JET_THRUST = 2700;
 const JET_MAX_UP = -300;
 const FUEL_DRAIN = 40;
 const FUEL_REGEN = 60;
+// Underwater: gravity is mostly cancelled so heroes sink slowly, and jump swims upward.
+const WATER_GRAVITY_CANCEL = -1000;
+const SWIM_STROKE = -280;
+const SWIM_RISE_ACCEL = 900;
+const SWIM_MAX_UP = -200;
+const SINK_MAX = 140;
+/** Upward knockback is scaled down underwater, where gravity is much weaker. */
+const WATER_KNOCK_UP = 0.3;
 
 /**
  * The player. One physics body that changes "suit" between Captain Acorn, Robo Dog and Robo Cat.
@@ -16,6 +24,9 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   declare body: Phaser.Physics.Arcade.Body;
 
   kind: HeroKind = 'acorn';
+  /** Underwater levels: swimming, scuba gear, no jetpack. */
+  underwater = false;
+  private nextBubble = 0;
   facing = 1;
   hearts = 3;
   readonly maxHearts = 3;
@@ -44,10 +55,18 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     level.add.existing(this);
     level.physics.add.existing(this);
     this.kind = kind;
+    this.underwater = !!level.def.water;
+    this.setTexture(`${this.skin}-0`);
+    if (this.underwater) this.body.setGravityY(WATER_GRAVITY_CANCEL);
     this.body.setSize(22, 36).setOffset(13, 12);
     this.body.setMaxVelocity(500, 900);
     this.setCollideWorldBounds(true);
     this.setDepth(10);
+  }
+
+  /** Texture prefix: scuba gear underwater. */
+  get skin(): string {
+    return this.underwater ? `${this.kind}-scuba` : this.kind;
   }
 
   get onGround(): boolean {
@@ -61,7 +80,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.kind = kind;
     this.sneaking = false;
     this.anims.stop();
-    this.setTexture(`${kind}-0`);
+    this.setTexture(`${this.skin}-0`);
     this.level.puffs.explode(10, this.x, this.y);
     if (kind === 'dog') sfx.bark();
     else if (kind === 'cat') sfx.meow();
@@ -92,13 +111,57 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     // Run
     if (time > this.knockUntil) {
       const dir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-      this.setVelocityX(dir * info.speed * (this.sneaking ? 0.65 : 1));
+      const waterSlow = this.underwater ? 0.85 : 1;
+      this.setVelocityX(dir * info.speed * waterSlow * (this.sneaking ? 0.65 : 1));
       if (dir !== 0) {
         this.facing = dir;
         this.setFlipX(dir < 0);
       }
     }
 
+    if (this.underwater) {
+      this.swim(time, s, inp);
+    } else {
+      this.jumpAndJet(time, s, inp, onGround);
+    }
+
+    if (inp.powerPressed) this.usePower(time);
+
+    // Animation
+    if (!onGround && !(this.underwater && Math.abs(b.velocity.x) > 5)) {
+      this.anims.stop();
+      this.setTexture(`${this.skin}-1`);
+    } else if (Math.abs(b.velocity.x) > 5) {
+      this.anims.play(`${this.skin}-run`, true);
+    } else {
+      this.anims.stop();
+      this.setTexture(`${this.skin}-0`);
+    }
+
+    if (time < this.invulnUntil) this.setAlpha(Math.floor(time / 80) % 2 ? 0.3 : 1);
+    else this.setAlpha(this.sneaking ? 0.45 : 1);
+  }
+
+  /** Underwater: tap jump for a stroke, hold to keep rising, let go to sink slowly. */
+  private swim(time: number, s: number, inp: InputFrame): void {
+    const b = this.body;
+    if (inp.jumpPressed && time > this.knockUntil) {
+      b.setVelocityY(SWIM_STROKE);
+      sfx.swim();
+      this.level.bubbles.explode(3, this.x + this.facing * 14, this.y - 8);
+    } else if (inp.jumpHeld && time > this.knockUntil && !this.springing) {
+      b.velocity.y = Math.max(b.velocity.y - SWIM_RISE_ACCEL * s, SWIM_MAX_UP);
+    }
+    if (b.velocity.y > SINK_MAX) b.velocity.y = SINK_MAX;
+    if (time > this.nextBubble) {
+      this.level.bubbles.explode(1, this.x + this.facing * 14, this.y - 10);
+      this.nextBubble = time + 600;
+    }
+  }
+
+  private jumpAndJet(time: number, s: number, inp: InputFrame, onGround: boolean): void {
+    const b = this.body;
+    const info = HERO_INFO[this.kind];
     // Jump (with a little "coyote time" and input buffering so it feels forgiving)
     if (inp.jumpPressed) this.jumpBufferedAt = time;
     const canJump = time - this.lastGrounded < 110;
@@ -125,22 +188,6 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.fuel = Math.max(0, this.fuel - FUEL_DRAIN * s);
       this.jetting = true;
     }
-
-    if (inp.powerPressed) this.usePower(time);
-
-    // Animation
-    if (!onGround) {
-      this.anims.stop();
-      this.setTexture(`${this.kind}-1`);
-    } else if (Math.abs(b.velocity.x) > 5) {
-      this.anims.play(`${this.kind}-run`, true);
-    } else {
-      this.anims.stop();
-      this.setTexture(`${this.kind}-0`);
-    }
-
-    if (time < this.invulnUntil) this.setAlpha(Math.floor(time / 80) % 2 ? 0.3 : 1);
-    else this.setAlpha(this.sneaking ? 0.45 : 1);
   }
 
   private usePower(time: number): void {
@@ -148,7 +195,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       case 'acorn':
         if (time - this.lastShot > 250) {
           this.lastShot = time;
-          this.level.shootAcorn(this.x + this.facing * 22, this.y + 7, this.facing);
+          this.level.shootAcorn(this.x + this.facing * 10, this.y + 7, this.facing);
           sfx.shoot();
         }
         break;
@@ -167,7 +214,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
 
   /** Bounce upward (after a stomp or a trampoline) without the short-hop cut. */
   bounce(vy: number): void {
-    this.setVelocityY(vy);
+    // Water slows everything down, so bounces are gentler underwater.
+    this.setVelocityY(this.underwater ? vy * 0.6 : vy);
     this.springing = true;
     this.airborneSince = this.level.clock;
     // Right after a bounce the hero can still overlap the enemy it bounced on; don't count that as a hit.
@@ -182,7 +230,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.invulnUntil = now + 1500;
     this.knockUntil = now + 300;
     const dir = this.x < fromX ? -1 : 1;
-    this.setVelocity(dir * 260, -320);
+    this.setVelocity(dir * 260, this.underwater ? -320 * WATER_KNOCK_UP : -320);
     sfx.hurt();
     this.level.cameras.main.shake(120, 0.006);
     if (this.hearts <= 0) this.level.playerOutOfHearts();
@@ -194,7 +242,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     const now = this.level.clock;
     this.knockUntil = now + 250;
     const dir = this.x < fromX ? -1 : 1;
-    this.setVelocity(dir * 300, -200);
+    this.setVelocity(dir * 300, this.underwater ? -200 * WATER_KNOCK_UP : -200);
   }
 
   revive(x: number, y: number): void {

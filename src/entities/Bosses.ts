@@ -212,7 +212,7 @@ export class Crocodile extends Boss {
     } else if (mode === 'summon') {
       this.cycle++;
       sfx.roar();
-      this.level.summonBabies();
+      this.level.summon('croc');
     } else if (mode === 'hop') {
       this.cycle++;
       this.faceplayer();
@@ -260,6 +260,172 @@ export class Crocodile extends Boss {
           sfx.stomp();
           this.setMode('walk', 2000);
         }
+        break;
+    }
+  }
+}
+
+/** World 3 boss. Swims back and forth, charges at the hero, and sinks to the sea floor dizzy after a bonk. */
+export class RoboShark extends Boss {
+  readonly bossName = 'Robo Shark';
+  private cycle = 0;
+  private readonly cruiseY: number;
+
+  constructor(level: LevelScene, x: number, y: number) {
+    super(level, x, y, 'shark');
+    this.body.setSize(150, 50).setOffset(25, 26);
+    this.body.setAllowGravity(false);
+    // When dizzy it sinks gently (world gravity 1300 minus 1000).
+    this.body.setGravityY(-1000);
+    this.cruiseY = y;
+    this.hp = this.maxHp = 10;
+    this.setMode('intro', 1600);
+    sfx.chomp();
+  }
+
+  protected onEnter(mode: string): void {
+    this.setTexture(mode === 'aim' || mode === 'charge' ? 'shark-open' : mode === 'tired' ? 'shark-tired' : 'shark');
+    this.body.setAllowGravity(mode === 'tired');
+    const p = this.level.player;
+    if (mode === 'aim') {
+      this.faceplayer();
+      sfx.chomp();
+    } else if (mode === 'charge') {
+      const a = Phaser.Math.Angle.Between(this.x, this.y, p.x, p.y);
+      this.body.setVelocity(Math.cos(a) * 430, Math.sin(a) * 430);
+      this.dir = Math.cos(a) < 0 ? -1 : 1;
+    } else if (mode === 'summon') {
+      this.level.summon('fish');
+    }
+  }
+
+  protected think(time: number): void {
+    const b = this.body;
+    const bob = Math.sin(time / 300) * 20;
+    switch (this.mode) {
+      case 'intro':
+        b.setVelocity(0, bob);
+        if (time > this.modeUntil) this.setMode('cruise', 2600);
+        break;
+      case 'cruise':
+        if (b.blocked.left) this.dir = 1;
+        else if (b.blocked.right) this.dir = -1;
+        b.setVelocity(this.dir * 120, (this.cruiseY - this.y) * 1.5 + bob);
+        if (time > this.modeUntil) this.setMode('aim', 700);
+        break;
+      case 'aim':
+        b.setVelocity(0, 0);
+        this.setAngle(Math.sin(time * 0.05) * 5);
+        if (time > this.modeUntil) this.setMode('charge', 1500);
+        break;
+      case 'charge':
+        if (b.blocked.left || b.blocked.right || b.blocked.down || b.blocked.up || time > this.modeUntil) {
+          this.level.cameras.main.shake(250, 0.012);
+          sfx.bonk();
+          b.setVelocity(0, 0);
+          this.setMode('tired', 3200);
+        }
+        break;
+      case 'tired':
+        b.setVelocityX(0);
+        if (this.restIsOver(time)) this.setMode('rise');
+        break;
+      case 'rise':
+        b.setVelocity(0, -150);
+        if (this.y <= this.cruiseY) {
+          this.cycle++;
+          if (this.cycle % 2 === 0) this.setMode('summon', 1000);
+          else this.setMode('cruise', 2600);
+        }
+        break;
+      case 'summon':
+        b.setVelocity(0, bob);
+        if (time > this.modeUntil) this.setMode('cruise', 2600);
+        break;
+    }
+  }
+}
+
+/** World 4 boss. Walks, fires laser orbs from its eyes, pounces, and calls mummies. */
+export class RoboSphinx extends Boss {
+  readonly bossName = 'Robo Sphinx';
+  private cycle = 0;
+  private shots = 0;
+  private nextShot = 0;
+
+  constructor(level: LevelScene, x: number, y: number) {
+    super(level, x, y, 'sphinx');
+    this.body.setSize(150, 96).setOffset(20, 44);
+    this.hp = this.maxHp = 12;
+    this.setMode('intro', 1600);
+    sfx.roar();
+  }
+
+  protected onEnter(mode: string): void {
+    this.setTexture(mode === 'glow' || mode === 'fire' ? 'sphinx-glow' : mode === 'tired' ? 'sphinx-tired' : 'sphinx');
+    const p = this.level.player;
+    if (mode === 'glow') {
+      this.faceplayer();
+      sfx.charge();
+    } else if (mode === 'fire') {
+      this.shots = 3;
+      this.nextShot = this.level.clock;
+    } else if (mode === 'pounce') {
+      this.faceplayer();
+      this.body.setVelocity(Phaser.Math.Clamp((p.x - this.x) * 1.0, -320, 320), -650);
+    } else if (mode === 'summon') {
+      sfx.roar();
+      this.level.summon('mummy');
+    }
+  }
+
+  protected think(time: number): void {
+    const b = this.body;
+    const p = this.level.player;
+    switch (this.mode) {
+      case 'intro':
+        b.setVelocityX(0);
+        if (time > this.modeUntil) this.setMode('walk', 2200);
+        break;
+      case 'walk':
+        this.faceplayer();
+        b.setVelocityX(this.dir * 70);
+        if (time > this.modeUntil) this.setMode('glow', 800);
+        break;
+      case 'glow':
+        b.setVelocityX(0);
+        if (time > this.modeUntil) this.setMode('fire');
+        break;
+      case 'fire':
+        b.setVelocityX(0);
+        if (this.shots > 0 && time > this.nextShot) {
+          this.faceplayer();
+          this.level.fireOrb(this.x + this.dir * 39, this.y - 32, p.x, p.y);
+          this.shots--;
+          this.nextShot = time + 450;
+        } else if (this.shots === 0 && time > this.nextShot) {
+          this.setMode('pounce');
+        }
+        break;
+      case 'pounce':
+        if (this.onGround && this.wasAir) {
+          b.setVelocityX(0);
+          this.level.cameras.main.shake(220, 0.014);
+          sfx.stomp();
+          this.setMode('tired', 3200);
+        }
+        break;
+      case 'tired':
+        b.setVelocityX(0);
+        if (this.restIsOver(time)) {
+          this.cycle++;
+          if (this.cycle % 2 === 0) this.setMode('summon', 1200);
+          else this.setMode('walk', 2200);
+        }
+        break;
+      case 'summon':
+        b.setVelocityX(0);
+        if (time > this.modeUntil) this.setMode('walk', 2200);
         break;
     }
   }

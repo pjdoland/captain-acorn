@@ -1,11 +1,19 @@
 import Phaser from 'phaser';
 import { GAME_W, GAME_H, textStyle } from '../constants';
-import { LEVELS, WORLD_NAMES, chainCount } from '../levels';
+import { LEVELS, WORLD_NAMES, chainCount, type WorldId, type BossKind } from '../levels';
 import { loadSave, writeSave, totalChains } from '../save';
 import { sfx, toggleMute, unlockAudio } from '../audio';
 
-const NODE_X = [310, 470, 630, 830];
-const ROW_Y: Record<1 | 2, number> = { 1: 190, 2: 385 };
+const NODE_X = [300, 450, 600, 790];
+const ROW_Y: Record<WorldId, number> = { 1: 118, 2: 213, 3: 308, 4: 403 };
+const NODE_R = 28;
+const BOSS_R = 36;
+const BOSS_ICON: Record<BossKind, { key: string; scale: number; flip: boolean }> = {
+  turkey: { key: 'turkey', scale: 0.42, flip: false },
+  croc: { key: 'bigcroc', scale: 0.32, flip: true },
+  shark: { key: 'shark', scale: 0.32, flip: true },
+  sphinx: { key: 'sphinx', scale: 0.36, flip: true },
+};
 
 export class MapScene extends Phaser.Scene {
   private sel = 0;
@@ -29,47 +37,42 @@ export class MapScene extends Phaser.Scene {
   create(): void {
     this.add.image(0, 0, 'sky2').setOrigin(0);
     this.add.image(0, 0, 'far2').setOrigin(0).setAlpha(0.8);
-    this.add.text(GAME_W / 2, 44, 'Pick a Level!', textStyle(48, '#facc15')).setOrigin(0.5);
-    this.add.image(GAME_W - 150, 44, 'chain').setScale(1.4);
-    this.add.text(GAME_W - 124, 44, `${totalChains()}`, textStyle(32)).setOrigin(0, 0.5);
+    this.add.text(GAME_W / 2, 36, 'Pick a Level!', textStyle(40, '#facc15')).setOrigin(0.5);
+    this.add.image(GAME_W - 150, 36, 'chain').setScale(1.3);
+    this.add.text(GAME_W - 124, 36, `${totalChains()}`, textStyle(30)).setOrigin(0, 0.5);
 
     const s = loadSave();
     this.nodes = LEVELS.map((l, i) => ({ x: NODE_X[i % 4], y: ROW_Y[l.world] }));
 
+    // Paths connect the levels within each world (no lines between rows).
     const path = this.add.graphics();
+    const links = this.nodes.slice(0, -1).map((a, i) => ({ a, b: this.nodes[i + 1], i })).filter(({ a, b }) => a.y === b.y);
     path.lineStyle(14, 0x1e293b, 0.5);
-    for (let i = 0; i < this.nodes.length - 1; i++) {
-      const a = this.nodes[i];
-      const b = this.nodes[i + 1];
-      path.lineBetween(a.x, a.y, b.x, b.y);
-    }
+    for (const { a, b } of links) path.lineBetween(a.x, a.y, b.x, b.y);
     path.lineStyle(8, 0xffffff, 0.9);
-    for (let i = 0; i < this.nodes.length - 1; i++) {
-      const a = this.nodes[i];
-      const b = this.nodes[i + 1];
-      if (i < this.unlocked) path.lineBetween(a.x, a.y, b.x, b.y);
-    }
+    for (const { a, b, i } of links) if (i < this.unlocked) path.lineBetween(a.x, a.y, b.x, b.y);
 
-    for (const w of [1, 2] as const) {
-      this.add.text(30, ROW_Y[w] - 18, `World ${w}`, textStyle(30, '#fde047')).setOrigin(0, 0.5);
-      this.add.text(30, ROW_Y[w] + 18, WORLD_NAMES[w].replace(' ', '\n'), { ...textStyle(20), align: 'left' }).setOrigin(0, 0);
+    for (const w of [1, 2, 3, 4] as const) {
+      this.add.text(24, ROW_Y[w] - 12, `World ${w}`, textStyle(24, '#fde047')).setOrigin(0, 0.5);
+      this.add.text(24, ROW_Y[w] + 14, WORLD_NAMES[w], { ...textStyle(16), align: 'left' }).setOrigin(0, 0.5);
     }
 
     LEVELS.forEach((l, i) => {
       const { x, y } = this.nodes[i];
       const open = i <= this.unlocked;
-      const r = l.boss ? 46 : 36;
+      const r = l.boss ? BOSS_R : NODE_R;
       const color = !open ? 0x64748b : l.boss ? 0xef4444 : 0xfacc15;
-      const node = this.add.circle(x, y, r, color).setStrokeStyle(5, 0x1e293b);
-      if (!open) this.add.image(x, y, 'lock');
-      else if (l.boss === 'turkey') this.add.image(x, y - 4, 'turkey').setScale(0.55);
-      else if (l.boss === 'croc') this.add.image(x, y, 'bigcroc').setScale(0.42).setFlipX(true);
-      else this.add.text(x, y, l.id.split('-')[1], textStyle(36)).setOrigin(0.5);
+      const node = this.add.circle(x, y, r, color).setStrokeStyle(4, 0x1e293b);
+      if (!open) this.add.image(x, y, 'lock').setScale(0.85);
+      else if (l.boss) {
+        const icon = BOSS_ICON[l.boss];
+        this.add.image(x, y, icon.key).setScale(icon.scale).setFlipX(icon.flip);
+      } else this.add.text(x, y, l.id.split('-')[1], textStyle(30)).setOrigin(0.5);
       if (open) {
         const best = s.best[l.id];
         const label = best === undefined ? `${chainCount(l)}` : `${best}/${chainCount(l)}`;
-        this.add.image(x - 22, y + r + 20, 'chain').setScale(0.8);
-        this.add.text(x - 6, y + r + 20, label, textStyle(18)).setOrigin(0, 0.5);
+        this.add.image(x + r + 12, y + r - 6, 'chain').setScale(0.6);
+        this.add.text(x + r + 24, y + r - 6, label, textStyle(15)).setOrigin(0, 0.5);
       }
       node.setInteractive({ useHandCursor: open });
       node.on('pointerdown', () => {
@@ -79,9 +82,8 @@ export class MapScene extends Phaser.Scene {
       });
     });
 
-    this.marker = this.add.image(0, 0, 'acorn-0').setScale(1.4);
-    this.tweens.add({ targets: this.marker, scaleY: 1.5, duration: 300, yoyo: true, repeat: -1 });
-    this.info = this.add.text(GAME_W / 2, GAME_H - 38, '', textStyle(30)).setOrigin(0.5);
+    this.marker = this.add.image(0, 0, 'acorn-0').setScale(1.1);
+    this.info = this.add.text(GAME_W / 2, GAME_H - 26, '', textStyle(26)).setOrigin(0.5);
     this.select(this.sel, false);
 
     const kb = this.input.keyboard!;
@@ -111,11 +113,11 @@ export class MapScene extends Phaser.Scene {
     this.sel = n;
     if (withSound) sfx.select();
     const { x, y } = this.nodes[n];
-    const r = LEVELS[n].boss ? 46 : 36;
+    const r = LEVELS[n].boss ? BOSS_R : NODE_R;
     this.tweens.killTweensOf(this.marker);
-    this.tweens.add({ targets: this.marker, x, y: y - r - 26, duration: withSound ? 180 : 0 });
-    this.tweens.add({ targets: this.marker, scaleY: 1.5, duration: 300, yoyo: true, repeat: -1 });
-    this.marker.setScale(1.4);
+    this.tweens.add({ targets: this.marker, x, y: y - r - 14, duration: withSound ? 180 : 0 });
+    this.tweens.add({ targets: this.marker, scaleY: 1.15, duration: 300, yoyo: true, repeat: -1 });
+    this.marker.setScale(1);
     this.info.setText(`${LEVELS[n].id}  ${LEVELS[n].name}`);
   }
 

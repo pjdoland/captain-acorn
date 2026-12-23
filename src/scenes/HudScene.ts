@@ -97,7 +97,7 @@ export class HudScene extends Phaser.Scene {
 
     const g = this.bars;
     g.clear();
-    if (p.kind === 'acorn') {
+    if (p.kind === 'acorn' && !p.underwater) {
       const x = GAME_W / 2 - 90;
       g.fillStyle(0x0f172a, 0.6).fillRoundedRect(x, 66, 180, 10, 5);
       g.fillStyle(p.fuel > 25 ? 0xf97316 : 0xef4444, 1).fillRoundedRect(x, 66, Math.max(6, 1.8 * p.fuel), 10, 5);

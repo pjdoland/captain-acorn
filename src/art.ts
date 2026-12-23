@@ -1,92 +1,12 @@
 import Phaser from 'phaser';
 import { HERO_KINDS, type HeroKind } from './heroes';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds } from './draw';
+import { generateWorldArt, createWorldAnims } from './artWorlds';
 
 /*
  * Placeholder art, drawn with the Canvas 2D API at startup. Every texture key used by the game
  * is created here, so swapping in real sprites later only means loading images with the same keys.
  */
-
-type C = CanvasRenderingContext2D;
-const OUT = '#1e293b';
-const TAU = Math.PI * 2;
-
-function tex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: C) => void): void {
-  if (scene.textures.exists(key)) return;
-  const t = scene.textures.createCanvas(key, w, h);
-  if (!t) return;
-  const c = t.getContext();
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
-  draw(c);
-  t.refresh();
-}
-
-function finish(c: C, fill: string, lw: number): void {
-  c.fillStyle = fill;
-  c.fill();
-  if (lw > 0) {
-    c.lineWidth = lw;
-    c.strokeStyle = OUT;
-    c.stroke();
-  }
-}
-function circle(c: C, x: number, y: number, r: number, fill: string, lw = 2.5): void {
-  c.beginPath();
-  c.arc(x, y, r, 0, TAU);
-  finish(c, fill, lw);
-}
-function ellipse(c: C, x: number, y: number, rx: number, ry: number, fill: string, lw = 2.5, rot = 0): void {
-  c.beginPath();
-  c.ellipse(x, y, rx, ry, rot, 0, TAU);
-  finish(c, fill, lw);
-}
-/** Rounded-rectangle path. Uses arcTo instead of ctx.roundRect, which older tablets' browsers lack. */
-function roundRectPath(c: C, x: number, y: number, w: number, h: number, r: number): void {
-  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
-  c.moveTo(x + rr, y);
-  c.arcTo(x + w, y, x + w, y + h, rr);
-  c.arcTo(x + w, y + h, x, y + h, rr);
-  c.arcTo(x, y + h, x, y, rr);
-  c.arcTo(x, y, x + w, y, rr);
-  c.closePath();
-}
-function rrect(c: C, x: number, y: number, w: number, h: number, r: number, fill: string, lw = 2.5): void {
-  c.beginPath();
-  roundRectPath(c, x, y, w, h, r);
-  finish(c, fill, lw);
-}
-function poly(c: C, pts: number[], fill: string, lw = 2.5): void {
-  c.beginPath();
-  c.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
-  c.closePath();
-  finish(c, fill, lw);
-}
-function line(c: C, x1: number, y1: number, x2: number, y2: number, color: string, w: number): void {
-  c.beginPath();
-  c.moveTo(x1, y1);
-  c.lineTo(x2, y2);
-  c.strokeStyle = color;
-  c.lineWidth = w;
-  c.stroke();
-}
-function rng(seed: number): () => number {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function goldLink(c: C, x: number, y: number, rot: number, s = 1): void {
-  c.beginPath();
-  c.ellipse(x, y, 3.2 * s, 2.2 * s, rot, 0, TAU);
-  c.fillStyle = '#facc15';
-  c.fill();
-  c.lineWidth = 1.2;
-  c.strokeStyle = '#a16207';
-  c.stroke();
-}
 
 // ---------------------------------------------------------------- heroes
 
@@ -103,7 +23,7 @@ function helmet(c: C, x: number, y: number, r: number, color: string): void {
   finish(c, color, 2.5);
 }
 
-function drawHero(c: C, kind: HeroKind, f: number): void {
+function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
   const L = LOOK[kind];
   // Tails (behind everything)
   if (kind === 'acorn') {
@@ -139,8 +59,11 @@ function drawHero(c: C, kind: HeroKind, f: number): void {
     c.lineWidth = 4;
     c.stroke();
   }
-  // Jetpack
-  if (kind === 'acorn') {
+  // Air tank (scuba) or jetpack
+  if (scuba) {
+    rrect(c, 7, 19, 9, 19, 4, '#facc15');
+    rrect(c, 9, 15, 5, 5, 1.5, '#64748b', 1.5);
+  } else if (kind === 'acorn') {
     rrect(c, 9, 22, 9, 15, 3, '#94a3b8');
     rrect(c, 10, 36, 7, 4, 1, '#475569', 1.5);
   }
@@ -148,6 +71,10 @@ function drawHero(c: C, kind: HeroKind, f: number): void {
   const s = f ? 4 : 0;
   rrect(c, 17 - s, 37, 8, 10, 3, '#475569');
   rrect(c, 27 + s, 37, 8, 10, 3, '#475569');
+  if (scuba) {
+    poly(c, [15 - s, 44, 26 - s, 44, 28 - s, 47, 13 - s, 47], '#f97316', 1.5);
+    poly(c, [25 + s, 44, 36 + s, 44, 38 + s, 47, 23 + s, 47], '#f97316', 1.5);
+  }
   // Body armor
   rrect(c, 14, 21, 24, 19, 8, L.armor);
   rrect(c, 18, 25, 10, 6, 3, L.light, 0);
@@ -195,6 +122,24 @@ function drawHero(c: C, kind: HeroKind, f: number): void {
     helmet(c, 31, 15, 11, L.armor);
     rrect(c, 29, 10, 13, 6, 3, L.visor, 2);
     rrect(c, 31, 11, 4, 2, 1, '#ffffff', 0);
+  }
+  // Scuba mask and air hose
+  if (scuba) {
+    c.beginPath();
+    c.moveTo(13, 18);
+    c.quadraticCurveTo(14, 4, 30, 6);
+    c.strokeStyle = OUT;
+    c.lineWidth = 3;
+    c.stroke();
+    rrect(c, 27, 8, 17, 11, 5, 'rgba(186,230,253,0.75)', 2.5);
+    rrect(c, 29, 10, 5, 3, 1.5, '#ffffff', 0);
+    c.beginPath();
+    c.moveTo(14, 22);
+    c.quadraticCurveTo(26, 30, 38, 22);
+    c.strokeStyle = '#1e293b';
+    c.lineWidth = 3;
+    c.stroke();
+    circle(c, 39, 22, 3, '#334155', 1.5);
   }
   // Captain Acorn's golden chain necklace
   if (kind === 'acorn') {
@@ -406,31 +351,7 @@ function tilesWorld1(c: C): void {
   c.fillRect(64, 0, 32, 3);
   c.fillRect(64, 12, 32, 2);
   dirtTile(c, 96, '#c08457', '#8b5a2b', '#e0a872');
-}
-
-function dirtTile(c: C, ox: number, base: string, dark: string, light: string): void {
-  c.fillStyle = base;
-  c.fillRect(ox, 0, 32, 32);
-  c.fillStyle = light;
-  c.fillRect(ox, 0, 32, 3);
-  c.fillStyle = dark;
-  const r = rng(ox + 7);
-  for (let i = 0; i < 9; i++) {
-    c.beginPath();
-    c.arc(ox + 3 + r() * 26, 5 + r() * 24, 1.2 + r() * 1.8, 0, TAU);
-    c.fill();
-  }
-  c.strokeStyle = dark;
-  c.lineWidth = 1.5;
-  c.beginPath();
-  c.moveTo(ox + 6, 10);
-  c.lineTo(ox + 12, 16);
-  c.lineTo(ox + 9, 22);
-  c.moveTo(ox + 22, 8);
-  c.lineTo(ox + 26, 14);
-  c.stroke();
-  c.strokeStyle = 'rgba(0,0,0,0.25)';
-  c.strokeRect(ox + 0.5, 0.5, 31, 31);
+  crackedTile(c, 128, '#94a3b8', '#475569');
 }
 
 function tilesWorld2(c: C): void {
@@ -462,38 +383,10 @@ function tilesWorld2(c: C): void {
   rrect(c, 65, 1, 30, 12, 6, '#3b82f6', 2);
   rrect(c, 69, 3, 20, 3, 1.5, '#93c5fd', 0);
   dirtTile(c, 96, '#fcd34d', '#d97706', '#fef3c7');
+  crackedTile(c, 128, '#cbd5e1', '#64748b');
 }
 
 // ---------------------------------------------------------------- backgrounds
-
-function gradientSky(c: C, top: string, bottom: string): void {
-  const g = c.createLinearGradient(0, 0, 0, 540);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  c.fillStyle = g;
-  c.fillRect(0, 0, 960, 540);
-  const sun = c.createRadialGradient(820, 90, 10, 820, 90, 110);
-  sun.addColorStop(0, 'rgba(254,240,138,1)');
-  sun.addColorStop(0.4, 'rgba(254,240,138,0.6)');
-  sun.addColorStop(1, 'rgba(254,240,138,0)');
-  c.fillStyle = sun;
-  c.fillRect(700, 0, 260, 220);
-  circle(c, 820, 90, 42, '#fde047', 0);
-}
-
-function clouds(c: C, seed: number): void {
-  const r = rng(seed);
-  c.fillStyle = 'rgba(255,255,255,0.9)';
-  for (let i = 0; i < 6; i++) {
-    const x = 60 + i * 150 + r() * 60;
-    const y = 50 + r() * 110;
-    for (let j = 0; j < 4; j++) {
-      c.beginPath();
-      c.ellipse(x + j * 22, y + (j % 2) * -8, 26, 16, 0, 0, TAU);
-      c.fill();
-    }
-  }
-}
 
 function skyline(c: C, seed: number, color: string, win: string, minH: number, maxH: number, base: number, litChance: number): void {
   const r = rng(seed);
@@ -561,25 +454,14 @@ function heartPath(c: C, x: number, y: number, s: number): void {
   c.closePath();
 }
 
-function star(c: C, cx: number, cy: number, outer: number, inner: number, fill: string, lw = 1.5): void {
-  c.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? inner : outer;
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const x = cx + Math.cos(a) * r;
-    const y = cy + Math.sin(a) * r;
-    if (i === 0) c.moveTo(x, y);
-    else c.lineTo(x, y);
-  }
-  c.closePath();
-  finish(c, fill, lw);
-}
-
 // ---------------------------------------------------------------- entry point
 
 export function generateArt(scene: Phaser.Scene): void {
   for (const kind of HERO_KINDS) {
-    for (const f of [0, 1]) tex(scene, `${kind}-${f}`, 48, 48, (c) => drawHero(c, kind, f));
+    for (const f of [0, 1]) {
+      tex(scene, `${kind}-${f}`, 48, 48, (c) => drawHero(c, kind, f));
+      tex(scene, `${kind}-scuba-${f}`, 48, 48, (c) => drawHero(c, kind, f, true));
+    }
   }
   for (const f of [0, 1]) {
     tex(scene, `crocb-${f}`, 48, 28, (c) => drawBabyCroc(c, false, f));
@@ -592,8 +474,9 @@ export function generateArt(scene: Phaser.Scene): void {
   tex(scene, 'bigcroc-open', 200, 110, (c) => drawBigCroc(c, 'open'));
   tex(scene, 'bigcroc-tired', 200, 110, (c) => drawBigCroc(c, 'tired'));
 
-  tex(scene, 'tiles1', 128, 32, tilesWorld1);
-  tex(scene, 'tiles2', 128, 32, tilesWorld2);
+  tex(scene, 'tiles1', 160, 32, tilesWorld1);
+  tex(scene, 'tiles2', 160, 32, tilesWorld2);
+  generateWorldArt(scene);
 
   tex(scene, 'sky1', 960, 540, (c) => gradientSky(c, '#38bdf8', '#e0f2fe'));
   tex(scene, 'far1', 960, 540, (c) => {
@@ -721,6 +604,9 @@ export function createAnims(scene: Phaser.Scene): void {
     if (!a.exists(`${kind}-run`)) {
       a.create({ key: `${kind}-run`, frames: [{ key: `${kind}-0` }, { key: `${kind}-1` }], frameRate: 10, repeat: -1 });
     }
+    if (!a.exists(`${kind}-scuba-run`)) {
+      a.create({ key: `${kind}-scuba-run`, frames: [{ key: `${kind}-scuba-0` }, { key: `${kind}-scuba-1` }], frameRate: 6, repeat: -1 });
+    }
   }
   const pairs: [string, string, number][] = [
     ['crocb-walk', 'crocb', 6],
@@ -730,4 +616,5 @@ export function createAnims(scene: Phaser.Scene): void {
   for (const [key, base, rate] of pairs) {
     if (!a.exists(key)) a.create({ key, frames: [{ key: `${base}-0` }, { key: `${base}-1` }], frameRate: rate, repeat: -1 });
   }
+  createWorldAnims(scene);
 }

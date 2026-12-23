@@ -60,31 +60,56 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
   }
 }
 
-export class BabyCroc extends Enemy {
-  private dir = -1;
-  private speed = 55;
+// ---------------------------------------------------------------- walkers
 
-  constructor(
-    level: LevelScene,
-    x: number,
-    y: number,
-    private armored: boolean,
-  ) {
-    super(level, x, y, armored ? 'croca-0' : 'crocb-0');
-    this.hp = armored ? 2 : 1;
+export type WalkerKind = 'croc' | 'croca' | 'crab' | 'mummy' | 'scarab';
+
+interface WalkerSpec {
+  anim: string;
+  speed: number;
+  hp: number;
+  /** [width, height, offsetX, offsetY]; offsets keep the body centered so flipX stays aligned. */
+  body: [number, number, number, number];
+  /** After the first hit: new animation and speed (armor falls off, bandages unwrap). */
+  weakened?: { anim: string; speed: number };
+}
+
+const WALKERS: Record<WalkerKind, WalkerSpec> = {
+  croc: { anim: 'crocb-walk', speed: 55, hp: 1, body: [36, 20, 6, 8] },
+  croca: { anim: 'croca-walk', speed: 55, hp: 2, body: [36, 20, 6, 8], weakened: { anim: 'crocb-walk', speed: 80 } },
+  crab: { anim: 'crab-walk', speed: 70, hp: 1, body: [32, 18, 8, 10] },
+  mummy: { anim: 'mummy-walk', speed: 35, hp: 2, body: [22, 40, 13, 8], weakened: { anim: 'mummyb-walk', speed: 65 } },
+  scarab: { anim: 'scarab-walk', speed: 95, hp: 1, body: [24, 14, 4, 6] },
+};
+
+/** Walks back and forth, turning at walls and ledges. */
+export class Walker extends Enemy {
+  private dir = -1;
+  private speed: number;
+  private weakened = false;
+  private readonly spec: WalkerSpec;
+
+  constructor(level: LevelScene, x: number, y: number, kind: WalkerKind) {
+    const spec = WALKERS[kind];
+    super(level, x, y, `${spec.anim.split('-')[0]}-0`);
+    this.spec = spec;
+    this.speed = spec.speed;
+    this.hp = spec.hp;
   }
 
   setup(): void {
-    this.body.setSize(36, 20).setOffset(6, 8);
+    const [w, h, ox, oy] = this.spec.body;
+    this.body.setSize(w, h).setOffset(ox, oy);
     this.body.setMaxVelocity(400, 900);
-    this.play(this.armored ? 'croca-walk' : 'crocb-walk');
+    this.play(this.spec.anim);
   }
 
   protected onHurt(): void {
-    if (this.armored) {
-      this.armored = false;
-      this.play('crocb-walk');
-      this.speed = 80;
+    const weak = this.spec.weakened;
+    if (weak && !this.weakened) {
+      this.weakened = true;
+      this.play(weak.anim);
+      this.speed = weak.speed;
       this.level.sparks.explode(10, this.x, this.y - 8);
       sfx.bonk();
     }
@@ -105,7 +130,18 @@ export class BabyCroc extends Enemy {
   }
 }
 
-export class Pigeon extends Enemy {
+// ---------------------------------------------------------------- flyers
+
+export type FlyerKind = 'pigeon' | 'fish' | 'vulture';
+
+const FLYER_BODY: Record<FlyerKind, [number, number, number, number]> = {
+  pigeon: [28, 20, 8, 8],
+  fish: [32, 18, 7, 6],
+  vulture: [30, 20, 9, 10],
+};
+
+/** Patrols back and forth in the air and swoops at the hero when they pass underneath. */
+export class Flyer extends Enemy {
   private baseX = 0;
   private baseY = 0;
   private dir = 1;
@@ -113,17 +149,23 @@ export class Pigeon extends Enemy {
   private nextDive = 0;
   private diveUntil = 0;
 
-  constructor(level: LevelScene, x: number, y: number) {
-    super(level, x, y, 'pigeon-0');
+  constructor(
+    level: LevelScene,
+    x: number,
+    y: number,
+    private kind: FlyerKind,
+  ) {
+    super(level, x, y, `${kind}-0`);
     this.walker = false;
   }
 
   setup(): void {
+    const [w, h, ox, oy] = FLYER_BODY[this.kind];
     this.body.setAllowGravity(false);
-    this.body.setSize(28, 20).setOffset(8, 8);
+    this.body.setSize(w, h).setOffset(ox, oy);
     this.baseX = this.x;
     this.baseY = this.y;
-    this.play('pigeon-fly');
+    this.play(`${this.kind}-fly`);
   }
 
   preUpdate(time: number, delta: number): void {
@@ -160,5 +202,35 @@ export class Pigeon extends Enemy {
         break;
     }
     this.setFlipX(this.body.velocity.x < 0);
+  }
+}
+
+// ---------------------------------------------------------------- jellyfish
+
+/** Floats slowly up and down in place. */
+export class Jelly extends Enemy {
+  private baseY = 0;
+  private phase = 0;
+
+  constructor(level: LevelScene, x: number, y: number) {
+    super(level, x, y, 'jelly-0');
+    this.walker = false;
+  }
+
+  setup(): void {
+    this.body.setAllowGravity(false);
+    this.body.setSize(26, 22).setOffset(5, 4);
+    this.baseY = this.y;
+    this.phase = (this.x % 7) / 7;
+    this.play('jelly-swim');
+  }
+
+  preUpdate(time: number, delta: number): void {
+    super.preUpdate(time, delta);
+    if (this.dead) return;
+    // Bob with velocity (not by moving y directly) so the physics body stays in sync.
+    const t = this.level.clock / 1000 + this.phase * Math.PI * 2;
+    this.setVelocity(0, Math.cos(t * 1.4) * 70);
+    if (Math.abs(this.y - this.baseY) > 60) this.y = Phaser.Math.Clamp(this.y, this.baseY - 60, this.baseY + 60);
   }
 }

@@ -1,6 +1,6 @@
 # Captain Acorn
 
-A run-and-jump browser game designed with Evan (age 5). Captain Acorn, a squirrel in robot armor, teams up with Robo Dog and Robo Cat to get the golden chains back from the Crocodile and his helper, the Robot Turkey.
+A run-and-jump browser game designed with Evan (age 5). Captain Acorn, a squirrel in robot armor, teams up with Robo Dog and Robo Cat to get the golden chains back from the Crocodile and his helper, the Robot Turkey, then dives to an underwater reef to face the Robo Shark and treks to the desert pyramids to face the Robo Sphinx and its mummies.
 
 See [PLAN.md](PLAN.md) for the game design.
 
@@ -20,7 +20,7 @@ Open the URL Vite prints (http://localhost:5173). `npm run dev` also listens on 
 | Action | Keyboard | Touch |
 |---|---|---|
 | Move | Arrows or A/D | Left/right buttons |
-| Jump (hold in the air for Acorn's jetpack) | Space, Up, or W | JUMP |
+| Jump (hold in the air for Acorn's jetpack; underwater, tap or hold to swim up) | Space, Up, or W | JUMP |
 | Power: shoot acorns / dig / sneak | X, K, or Enter | Hero button |
 | Switch hero | 1/2/3, Tab, or Q | Tap a hero at the top |
 | Pause | Esc or P | II button |
@@ -33,7 +33,7 @@ On the world map, grown-ups can press **U** to unlock every level.
 - Stack: Phaser 3.90, TypeScript, Vite.
 - Pushing to `main` deploys to GitHub Pages via `.github/workflows/deploy.yml`.
 - `npm run build` type-checks and writes a static site to `dist/`. It uses relative paths, so it can be hosted anywhere.
-- URL options: `?level=N` jumps straight to level N (0 to 7); `?debug` shows physics boxes.
-- All art is drawn in code in `src/art.ts`, and all sounds are synthesized in `src/audio.ts`. To swap in real sprites, load images with the same texture keys.
+- URL options: `?level=N` jumps straight to level N (0 to 15); `?debug` shows physics boxes.
+- All art is drawn in code in `src/art.ts` (Worlds 1 and 2, heroes) and `src/artWorlds.ts` (Worlds 3 and 4), with shared helpers in `src/draw.ts`. All sounds are synthesized in `src/audio.ts`. To swap in real sprites, load images with the same texture keys.
 - Levels are built in `src/levels.ts` with a small grid builder; the legend is at the top of that file.
 - Progress is saved in the browser's localStorage under `captain-acorn-save-v1`.
