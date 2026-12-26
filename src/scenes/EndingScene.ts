@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { addBackdrop, scrollBackdrop } from '../backdrop';
 import { playMusic, duckMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { sfx } from '../audio';
@@ -10,9 +11,8 @@ export class EndingScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.add.image(0, 0, 'sky2').setOrigin(0);
-    this.add.image(0, 0, 'far2').setOrigin(0);
-    this.add.image(0, 0, 'near2').setOrigin(0);
+    // The playground, scrolled to the school.
+    scrollBackdrop(addBackdrop(this, 'w2'), 1500, 0);
     this.add.rectangle(0, 440, GAME_W, 100, 0x4ade80).setOrigin(0);
 
     this.add.particles(0, 0, 'chain', {

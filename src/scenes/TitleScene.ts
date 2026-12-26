@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
+import { addBackdrop, scrollBackdrop, type LiveLayer } from '../backdrop';
 import { playMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { sfx, unlockAudio } from '../audio';
 
 export class TitleScene extends Phaser.Scene {
-  private far!: Phaser.GameObjects.TileSprite;
-  private near!: Phaser.GameObjects.TileSprite;
+  private layers: LiveLayer[] = [];
+  private pan = 0;
   private leaving = false;
 
   constructor() {
@@ -14,9 +15,7 @@ export class TitleScene extends Phaser.Scene {
 
   create(): void {
     this.leaving = false;
-    this.add.image(0, 0, 'sky1').setOrigin(0);
-    this.far = this.add.tileSprite(0, 0, GAME_W, GAME_H, 'far1').setOrigin(0);
-    this.near = this.add.tileSprite(0, 0, GAME_W, GAME_H, 'near1').setOrigin(0);
+    this.layers = addBackdrop(this, 'w1');
     this.add.rectangle(0, 440, GAME_W, 100, 0x334155).setOrigin(0);
     this.add.rectangle(0, 440, GAME_W, 8, 0xe2e8f0).setOrigin(0);
 
@@ -55,8 +54,9 @@ export class TitleScene extends Phaser.Scene {
     playMusic('title');
   }
 
-  update(_t: number, delta: number): void {
-    this.far.tilePositionX += delta * 0.01;
-    this.near.tilePositionX += delta * 0.04;
+  update(time: number, delta: number): void {
+    // Slowly pan across the city skyline.
+    this.pan += delta * 0.08;
+    scrollBackdrop(this.layers, this.pan, time);
   }
 }

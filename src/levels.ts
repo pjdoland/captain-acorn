@@ -9,6 +9,7 @@
  *   X  cracked rock (Acorn's acorns break it)
  *   b  baby croc        a  armored baby croc  p  flyer (pigeon, fish or vulture, by world)
  *   k  robo crab        j  jellyfish          m  mummy               s  scarab beetle
+ *   W  seesaw (5 tiles wide, starting here): land on the high end to flip it
  *   1/2/3  hint sign showing Acorn / Dog / Cat
  *
  * World 3 is underwater (water: true): everyone swims, and '!' barriers are electric.
@@ -26,8 +27,8 @@ export interface LevelDef {
   boss?: BossKind;
   /** Underwater level: heroes swim instead of jumping. */
   water?: boolean;
-  /** Indoors (inside a pyramid): the background is dimmed. */
-  indoor?: boolean;
+  /** A special look: 'tomb' (underground, inside a pyramid) or 'ship' (sunken shipwreck). */
+  theme?: 'tomb' | 'ship';
   rows: string[];
 }
 
@@ -133,7 +134,7 @@ function recessRush(): string[] {
   b.rect(35, 13, 4, 1, 'D').rect(35, 14, 4, 2, '.').chains(35, 15, 4).set(43, 12, 'b');
   b.ground(51, 25).set(55, 12, 'T').plat(58, 5, 5).chains(58, 4, 5);
   b.rect(64, 12, 1, 1, '#').rect(65, 11, 1, 2, '#').rect(66, 10, 1, 3, '#').chains(66, 9, 1);
-  b.set(69, 6, 'p').set(72, 12, 'b');
+  b.set(69, 6, 'p').set(67, 12, 'W').set(73, 12, 'b');
   b.ground(79, 51).set(81, 12, 'C').set(84, 12, 'b').set(90, 12, 'b').set(95, 12, 'T').chains(95, 5, 2);
   b.plat(99, 8, 4).chains(99, 7, 4).set(104, 12, 'h').set(108, 6, 'p').set(112, 12, 'b').set(124, 12, 'E');
   return b.rows();
@@ -145,7 +146,7 @@ function jungleGym(): string[] {
   b.plat(18, 10, 5).plat(23, 7, 5).chains(23, 6, 5).set(27, 12, 'b');
   b.ground(33, 30).set(35, 12, 'C').set(40, 12, '3').laser(44).chains(47, 12, 4);
   b.set(50, 6, 'p').set(54, 12, 'a').plat(56, 9, 4).chains(56, 8, 4);
-  b.ground(66, 64).set(68, 12, 'C').set(74, 12, 'a').set(80, 12, 'b').set(84, 12, 'T').chains(84, 4, 2);
+  b.ground(66, 64).set(68, 12, 'C').set(72, 12, 'a').set(76, 12, 'W').set(80, 12, 'b').set(84, 12, 'T').chains(84, 4, 2);
   b.set(88, 5, 'p').set(92, 12, '3').laser(96).set(99, 12, 'h').set(104, 12, 'a');
   b.plat(106, 9, 4).chains(106, 8, 4).set(112, 12, 'a').set(124, 12, 'E');
   return b.rows();
@@ -159,7 +160,7 @@ function crocsHideout(): string[] {
   b.ground(53, 20).set(58, 12, 'a').set(62, 12, '3').laser(66).chains(68, 12, 3);
   b.ground(76, 64).set(78, 12, 'C').set(82, 12, 'b').set(86, 6, 'p').set(88, 12, 'a').plat(90, 9, 4).chains(90, 8, 4);
   b.set(96, 12, '2').dirtWall(99).set(103, 12, 'h').set(106, 12, '3').laser(110);
-  b.set(115, 12, 'a').set(120, 12, 'b').chains(124, 12, 5).set(134, 12, 'E');
+  b.set(113, 12, 'a').set(117, 12, 'W').set(120, 12, 'b').chains(124, 12, 5).set(134, 12, 'E');
   return b.rows();
 }
 
@@ -271,17 +272,21 @@ export const LEVELS: LevelDef[] = [
   { id: '2-4', world: 2, name: 'The Crocodile!', boss: 'croc', rows: bigSandbox() },
   { id: '3-1', world: 3, name: 'Bubble Bay', water: true, rows: bubbleBay() },
   { id: '3-2', world: 3, name: 'Jellyfish Jungle', water: true, rows: jellyfishJungle() },
-  { id: '3-3', world: 3, name: 'Sunken Ship', water: true, rows: sunkenShip() },
+  { id: '3-3', world: 3, name: 'Sunken Ship', water: true, theme: 'ship', rows: sunkenShip() },
   { id: '3-4', world: 3, name: 'Robo Shark!', boss: 'shark', water: true, rows: sharkReef() },
   { id: '4-1', world: 4, name: 'Desert Dunes', rows: desertDunes() },
   { id: '4-2', world: 4, name: 'Pyramid Steps', rows: pyramidSteps() },
-  { id: '4-3', world: 4, name: 'Mummy Tomb', indoor: true, rows: mummyTomb() },
+  { id: '4-3', world: 4, name: 'Mummy Tomb', theme: 'tomb', rows: mummyTomb() },
   { id: '4-4', world: 4, name: 'Robo Sphinx!', boss: 'sphinx', rows: sphinxSands() },
 ];
 
 export const BOSS_CHAINS = 10;
+/** Each seesaw launches a bundle of this many chains the first time it flips. */
+export const SEESAW_CHAINS = 3;
 
 export function chainCount(def: LevelDef): number {
-  const inMap = def.rows.join('').split('c').length - 1;
-  return inMap + (def.boss ? BOSS_CHAINS : 0);
+  const all = def.rows.join('');
+  const inMap = all.split('c').length - 1;
+  const seesaws = all.split('W').length - 1;
+  return inMap + seesaws * SEESAW_CHAINS + (def.boss ? BOSS_CHAINS : 0);
 }

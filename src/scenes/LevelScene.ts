@@ -9,6 +9,8 @@ import { Controls, resetTouch } from '../controls';
 import { HERO_KINDS, type HeroKind } from '../heroes';
 import { sfx, toggleMute } from '../audio';
 import { recordLevel } from '../save';
+import { addBackdrop, backdropKey, scrollBackdrop, type LiveLayer } from '../backdrop';
+import { Seesaw } from '../entities/Seesaw';
 import { difficultySettings, type DifficultySettings } from '../difficulty';
 
 type Sprite = Phaser.Physics.Arcade.Sprite;
@@ -57,7 +59,8 @@ export class LevelScene extends Phaser.Scene {
   private tramps!: Phaser.Physics.Arcade.StaticGroup;
   private lasers!: Phaser.Physics.Arcade.StaticGroup;
   private controls!: Controls;
-  private bg: { sprite: Phaser.GameObjects.TileSprite; factor: number }[] = [];
+  private bg: LiveLayer[] = [];
+  private seesaws: Seesaw[] = [];
   private worldW = 0;
   private worldH = 0;
   private respawn = { x: 0, y: 0 };
@@ -81,6 +84,7 @@ export class LevelScene extends Phaser.Scene {
     this.finished = false;
     this.boss = undefined;
     this.bg = [];
+    this.seesaws = [];
     this.pendingExits = [];
   }
 
@@ -133,18 +137,10 @@ export class LevelScene extends Phaser.Scene {
   // ------------------------------------------------------------ setup
 
   private createBackground(): void {
-    // Inside the pyramid there is no sky: the tomb has its own walls, pillars and torches.
-    const w = this.def.indoor ? 'tomb' : this.def.world;
-    this.add.image(0, 0, `sky${w}`).setOrigin(0).setScrollFactor(0).setDepth(-30);
-    const layers: [string, number, number][] = [
-      [`far${w}`, 0.15, -20],
-      [`near${w}`, 0.4, -10],
-    ];
-    for (const [key, factor, depth] of layers) {
-      const sprite = this.add.tileSprite(0, 0, GAME_W, GAME_H, key).setOrigin(0).setScrollFactor(0).setDepth(depth);
-      this.bg.push({ sprite, factor });
-    }
+    // Sky plus parallax layers for the level's world or special theme (tomb, sunken ship).
+    this.bg = addBackdrop(this, backdropKey(this.def));
   }
+
 
   private createMap(rows: string[]): void {
     const data = rows.map((r, y) =>
@@ -157,7 +153,8 @@ export class LevelScene extends Phaser.Scene {
       }),
     );
     const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const tiles = map.addTilesetImage('tiles', `tiles${this.def.world}`, TILE, TILE, 0, 0)!;
+    const tilesetKey = this.def.theme === 'ship' ? 'tilesship' : `tiles${this.def.world}`;
+    const tiles = map.addTilesetImage('tiles', tilesetKey, TILE, TILE, 0, 0)!;
     this.layer = map.createLayer(0, tiles, 0, 0)!;
     this.layer.setDepth(2);
     this.layer.setCollision([T_TOP, T_FILL, T_DIRT, T_CRACKED]);
@@ -245,6 +242,9 @@ export class LevelScene extends Phaser.Scene {
             t.setDepth(3);
             break;
           }
+          case 'W':
+            this.seesaws.push(new Seesaw(this, x * TILE + 80, floor));
+            break;
           case 'B':
             this.boss = this.createBoss(px, py, floor);
             break;
@@ -326,6 +326,19 @@ export class LevelScene extends Phaser.Scene {
     this.physics.add.collider(p, this.layer);
     this.physics.add.collider(this.enemies, this.layer, undefined, (e) => (e as Enemy).walker, this);
     this.physics.add.collider(p, this.tramps, (_p, t) => this.onTramp(t as Sprite));
+    for (const seesaw of this.seesaws) {
+      for (const { side, zone } of seesaw.halves) {
+        this.physics.add.collider(
+          p,
+          zone,
+          () => {
+            p.standOnPlatform();
+            seesaw.stoodOn(side);
+          },
+          () => seesaw.canLand(p.body, zone),
+        );
+      }
+    }
     this.physics.add.overlap(p, this.enemies, (_p, e) => this.onPlayerEnemy(e as Enemy));
     this.physics.add.collider(this.acorns, this.layer, (a, t) => this.onAcornTile(a as Sprite, t as Phaser.Tilemaps.Tile));
     this.physics.add.overlap(this.acorns, this.enemies, (a, e) => this.onAcornEnemy(a as Sprite, e as Enemy));
@@ -367,7 +380,7 @@ export class LevelScene extends Phaser.Scene {
     this.clock += Math.min(delta, 50);
     const time = this.clock;
     const cam = this.cameras.main;
-    for (const { sprite, factor } of this.bg) sprite.tilePositionX = cam.scrollX * factor;
+    scrollBackdrop(this.bg, cam.scrollX, this.clock);
     if (this.finished) return;
 
     const inp = this.controls.read();
@@ -590,6 +603,30 @@ export class LevelScene extends Phaser.Scene {
     if (!h.active) return;
     this.puffs.explode(6, h.x, h.y);
     h.destroy();
+  }
+
+  /** A seesaw flings chains up into the air from one end. */
+  launchChains(x: number, y: number, n: number, dir: number): void {
+    for (let i = 0; i < n; i++) {
+      const c = this.burst.create(x, y, 'chain') as Sprite;
+      c.setData('type', 'chain').setDepth(8);
+      // Mostly straight up, drifting back over the seesaw, so they land where the hero can reach them
+      // (not off a nearby ledge or past the exit).
+      c.setVelocity(-dir * Phaser.Math.Between(10, 70), Phaser.Math.Between(-820, -620));
+      c.setDrag(160, 0);
+    }
+    this.sparks.explode(12, x, y);
+  }
+
+  /** A seesaw end swinging up knocks out any enemy standing on it. */
+  launchEnemiesNear(x: number, y: number, radius: number): void {
+    for (const obj of this.enemies.getChildren()) {
+      const e = obj as Enemy;
+      if (e.dead || Math.abs(e.x - x) > radius || Math.abs(e.body.bottom - (y + 20)) > 40) continue;
+      this.sparks.explode(10, e.x, e.y);
+      sfx.stomp();
+      e.die();
+    }
   }
 
   /** Bosses call helpers: two minions drop in from the arena's top corners. */

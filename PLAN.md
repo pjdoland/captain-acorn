@@ -45,7 +45,7 @@ The Crocodile wants every golden chain in town for himself. With his helper, the
 4. **Boss: Robot Turkey** on the tallest skyscraper. Turkey gobbles, charges, and flaps up high. It shoots its tail feathers at you (one at a time while strutting, three when it lands), and they grow back. Hit it with acorns when it gets tired.
 
 ### World 2: School Playground
-1. **Recess Rush**: slides, swings as bouncy platforms, sandbox for Dog to dig.
+1. **Recess Rush**: trampolines, a seesaw (land on the high end to flip it and launch chains), sandbox for Dog to dig.
 2. **Jungle Gym**: monkey bars, armored baby crocs, Cat sneaking intro.
 3. **Croc's Hideout**: under the playground, uses all three heroes.
 4. **Final Boss: The Crocodile** in the big sandbox. Get all the chains back.

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+
 import { playMusic } from '../music';
 import { makeButton } from '../ui';
 import { DIFFICULTIES, DIFFICULTY, getDifficulty, setDifficulty } from '../difficulty';
@@ -40,6 +41,7 @@ export class MapScene extends Phaser.Scene {
 
   create(): void {
     this.add.image(0, 0, 'sky2').setOrigin(0);
+    this.add.image(0, 0, 'clouds').setOrigin(0);
     this.add.image(0, 0, 'far2').setOrigin(0).setAlpha(0.8);
     this.add.text(GAME_W / 2, 36, 'Pick a Level!', textStyle(40, '#facc15')).setOrigin(0.5);
     this.add.image(GAME_W - 150, 36, 'chain').setScale(1.3);

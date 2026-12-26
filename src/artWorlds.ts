@@ -403,27 +403,6 @@ function underwaterFar(c: C): void {
   }
 }
 
-function desertNear(c: C): void {
-  // big pyramid
-  poly(c, [160, 440, 360, 170, 560, 440], '#d97706', 3);
-  c.strokeStyle = 'rgba(120,53,15,0.4)';
-  c.lineWidth = 2;
-  for (let y = 200; y < 440; y += 24) {
-    const half = ((y - 170) / 270) * 200;
-    c.beginPath();
-    c.moveTo(360 - half, y);
-    c.lineTo(360 + half, y);
-    c.stroke();
-  }
-  poly(c, [360, 170, 560, 440, 470, 440], 'rgba(0,0,0,0.15)', 0);
-  // obelisk
-  poly(c, [700, 440, 708, 230, 728, 230, 736, 440], '#e7b768', 3);
-  poly(c, [708, 230, 718, 212, 728, 230], '#facc15', 2);
-  // palm trees
-  drawPalm(c, 80, 445, 1, 1);
-  drawPalm(c, 870, 445, 0.9, -1);
-}
-
 // ---------------------------------------------------------------- entry points
 
 export function generateWorldArt(scene: Phaser.Scene): void {
@@ -456,7 +435,6 @@ export function generateWorldArt(scene: Phaser.Scene): void {
   tex(scene, 'sky3', 960, 540, underwaterSky);
   tex(scene, 'far3', 960, 540, underwaterFar);
   tex(scene, 'sky4', 960, 540, (c) => gradientSky(c, '#fb923c', '#fef3c7'));
-  tex(scene, 'near4', 960, 540, desertNear);
 
   tex(scene, 'orb', 20, 20, (c) => {
     const g = c.createRadialGradient(10, 10, 1, 10, 10, 10);

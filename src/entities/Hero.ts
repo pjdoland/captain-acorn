@@ -27,6 +27,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   /** Underwater levels: swimming, scuba gear, no jetpack. */
   underwater = false;
   private nextBubble = 0;
+  private platformUntil = 0;
   facing = 1;
   hearts = 3;
   maxHearts = 3;
@@ -72,8 +73,13 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
 
   get onGround(): boolean {
     // blocked.down only: touching.down is also set by overlap-only objects (pickups, checkpoint columns),
-    // which would allow mid-air jumps.
-    return this.body.blocked.down;
+    // which would allow mid-air jumps. Standing on a moving platform (seesaw) is reported separately.
+    return this.body.blocked.down || (this.level.clock < this.platformUntil && this.body.velocity.y >= 0);
+  }
+
+  /** Called each frame the hero stands on a platform object (like a seesaw), so it counts as ground. */
+  standOnPlatform(): void {
+    this.platformUntil = this.level.clock + 60;
   }
 
   setKind(kind: HeroKind): void {
@@ -168,6 +174,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     const canJump = time - this.lastGrounded < 110;
     if (time - this.jumpBufferedAt < 130 && canJump) {
       this.setVelocityY(-info.jump);
+      this.platformUntil = 0;
       this.jumpBufferedAt = -1000;
       this.lastGrounded = -1000;
       this.airborneSince = time;
