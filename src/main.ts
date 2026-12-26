@@ -32,10 +32,12 @@ const start = () => {
   Object.assign(window as object, { game, touch, audioOut, currentMusicId });
 };
 
-// Browsers only allow sound after the first tap or key press; resume audio then.
+// Browsers only allow sound after a tap or key press. On touch screens a tap only counts when the
+// finger lifts (pointerup/touchend/click), not on pointerdown, so listen for all of them.
 const unlock = () => unlockAudio();
-window.addEventListener('pointerdown', unlock, { passive: true });
-window.addEventListener('keydown', unlock);
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  window.addEventListener(type, unlock, { passive: true });
+}
 
 // Wait briefly for the web font so text renders in Fredoka, but never block on it.
 const fontReady = document.fonts ? document.fonts.load('700 32px Fredoka') : Promise.resolve();

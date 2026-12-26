@@ -127,8 +127,18 @@ export const sfx = {
   bigWin: () => seq([523, 523, 659, 784, 659, 784, 1047, 1047, 1319], 0.14, 0.2, 'square', 0.1),
 };
 
+/**
+ * Call from inside a tap or key press. Resumes the audio context and plays a silent sound,
+ * which some browsers (older iPad Safari) need before they will play anything.
+ */
 export function unlockAudio(): void {
-  getCtx();
+  const c = getCtx();
+  if (!c || c.state === 'running') return;
+  void c.resume();
+  const src = c.createBufferSource();
+  src.buffer = c.createBuffer(1, 1, c.sampleRate);
+  src.connect(c.destination);
+  src.start();
 }
 
 /** The shared audio context and master volume (which mute controls), for the music player. */
