@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { playMusic, stopMusic, levelSongId } from '../music';
+import { playMusic, duckMusic, levelSongId } from '../music';
 import { TILE, GAME_W, GAME_H, textStyle } from '../constants';
 import { LEVELS, BOSS_CHAINS, chainCount, type LevelDef, type WorldId } from '../levels';
 import { Hero } from '../entities/Hero';
@@ -466,9 +466,10 @@ export class LevelScene extends Phaser.Scene {
     this.sparks.explode(14, flag.x, flag.y - 20);
   }
 
+  /** Lasers (and underwater electric barriers) hurt and push back anyone but a sneaking Cat. */
   private onLaser(zone: Phaser.GameObjects.Zone): void {
     if (this.player.sneaking || this.player.frozen) return;
-    this.player.pushBack(zone.x);
+    if (!this.player.hurt(zone.x)) this.player.pushBack(zone.x);
     const now = this.clock;
     if (now > this.nextZap) {
       sfx.zap();
@@ -522,11 +523,17 @@ export class LevelScene extends Phaser.Scene {
     a.destroy();
   }
 
-  dig(hero: Hero): void {
+  /**
+   * Robo Dog digs dirt: in front first, then above his head, then below his feet.
+   * Holding Up (or the jump button) digs upward first.
+   */
+  dig(hero: Hero, preferUp = false): void {
     const L = this.layer;
     const b = hero.body;
     const fx = L.worldToTileX(hero.x + hero.facing * 26);
     const feetRow = L.worldToTileY(b.bottom - 2);
+    const headRow = L.worldToTileY(b.top + 2);
+    const cx = L.worldToTileX(hero.x);
     let dug = 0;
     const tryDig = (tx: number, ty: number) => {
       const t = L.getTileAt(tx, ty);
@@ -536,10 +543,20 @@ export class LevelScene extends Phaser.Scene {
         dug++;
       }
     };
-    for (let r = feetRow - 2; r <= feetRow; r++) tryDig(fx, r);
-    if (!dug) {
-      const cx = L.worldToTileX(hero.x);
+    const digFront = () => {
+      for (let r = feetRow - 2; r <= feetRow; r++) tryDig(fx, r);
+    };
+    // Up: a 3-wide, 2-tall opening above the head, so he can jump up through it.
+    const digUp = () => {
+      for (let dy = 1; dy <= 2; dy++) for (let dx = -1; dx <= 1; dx++) tryDig(cx + dx, headRow - dy);
+    };
+    const digDown = () => {
       for (let dx = -1; dx <= 1; dx++) tryDig(cx + dx, feetRow + 1);
+    };
+    const order = preferUp ? [digUp, digFront, digDown] : [digFront, digUp, digDown];
+    for (const attempt of order) {
+      if (dug) break;
+      attempt();
     }
     if (dug) {
       sfx.dig();
@@ -636,7 +653,9 @@ export class LevelScene extends Phaser.Scene {
     p.frozen = true;
     p.setVelocity(0, 0);
     p.setAlpha(1);
-    stopMusic(0.3);
+    // Keep the music going, just quieter under the victory jingle.
+    duckMusic(true);
+    this.time.delayedCall(1600, () => duckMusic(false));
     sfx.win();
     recordLevel(this.levelIndex, this.def.id, this.chainsGot);
     this.sparks.explode(40, p.x, p.y);

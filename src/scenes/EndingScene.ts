@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { playMusic, stopMusic } from '../music';
+import { playMusic, duckMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { sfx } from '../audio';
 import { totalChains } from '../save';
@@ -39,8 +39,9 @@ export class EndingScene extends Phaser.Scene {
     const prompt = this.add.text(GAME_W / 2, GAME_H - 30, 'Press SPACE or tap', textStyle(24)).setOrigin(0.5);
     this.tweens.add({ targets: prompt, alpha: 0.3, duration: 600, yoyo: true, repeat: -1 });
     sfx.bigWin();
-    stopMusic(0.2);
-    this.time.delayedCall(2200, () => playMusic('ending'));
+    // The boss song keeps going, quietly, until the ending tune takes over.
+    duckMusic(true);
+    this.time.delayedCall(1400, () => playMusic('ending'));
 
     this.time.delayedCall(1500, () => {
       const go = () => this.scene.start('Map');

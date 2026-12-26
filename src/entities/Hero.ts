@@ -125,7 +125,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.jumpAndJet(time, s, inp, onGround);
     }
 
-    if (inp.powerPressed) this.usePower(time);
+    if (inp.powerPressed) this.usePower(time, inp.jumpHeld);
 
     // Animation
     if (!onGround && !(this.underwater && Math.abs(b.velocity.x) > 5)) {
@@ -190,7 +190,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  private usePower(time: number): void {
+  private usePower(time: number, upHeld = false): void {
     switch (this.kind) {
       case 'acorn':
         if (time - this.lastShot > 250) {
@@ -202,7 +202,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       case 'dog':
         if (time - this.lastDig > 180) {
           this.lastDig = time;
-          this.level.dig(this);
+          this.level.dig(this, upHeld);
         }
         break;
       case 'cat':
@@ -225,7 +225,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   /** Returns true if the hit landed. */
   hurt(fromX: number): boolean {
     const now = this.level.clock;
-    if (now < this.invulnUntil || now < this.bounceGraceUntil || this.frozen || this.sneaking) return false;
+    // Sneaking only gets Cat past lasers; enemies can still hurt her.
+    if (now < this.invulnUntil || now < this.bounceGraceUntil || this.frozen) return false;
     this.hearts--;
     this.invulnUntil = now + 1500;
     this.knockUntil = now + 300;

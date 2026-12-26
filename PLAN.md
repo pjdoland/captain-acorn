@@ -13,10 +13,11 @@ The Crocodile wants every golden chain in town for himself. With his helper, the
 | Character | Suit power | Notes |
 |---|---|---|
 | **Captain Acorn** (squirrel) | Shoots acorns; jetpack for short flights | Main hero, starts every level |
-| **Robot Dog** | Digs tunnels through dirt blocks | Opens hidden paths and secret areas |
-| **Robot Cat** | Sneaks past enemies (enemies can't see or hurt her while sneaking) | Gets through guarded areas |
+| **Robot Dog** | Digs tunnels through dirt blocks: forward, up (hold Up to dig up first), or down | Opens hidden paths and secret areas |
+| **Robot Cat** | Sneaks through lasers and electric barriers (sneaking does not protect her from enemies) | Gets through guarded areas |
 
 - Switching: press a key (or tap a character icon) to swap heroes at any time.
+- Lasers and electric barriers hurt and push back anyone who is not a sneaking Cat.
 - Levels include spots that need a specific hero (dirt wall for Dog, laser guard zone for Cat, high ledge for Acorn's jetpack), so all three matter.
 
 ### Villains

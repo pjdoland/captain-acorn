@@ -180,7 +180,7 @@ export class Flyer extends Enemy {
         this.setVelocity(this.dir * 70, Math.sin(now / 300) * 30);
         const dx = p.x - this.x;
         const dy = p.y - this.y;
-        if (now > this.nextDive && Math.abs(dx) < 150 && dy > 40 && dy < 360 && !p.sneaking && !p.frozen) {
+        if (now > this.nextDive && Math.abs(dx) < 150 && dy > 40 && dy < 360 && !p.frozen) {
           this.mode = 'dive';
           this.diveUntil = now + 1100;
           const a = Phaser.Math.Angle.Between(this.x, this.y, p.x, p.y);
