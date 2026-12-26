@@ -145,19 +145,63 @@ export function crackedTile(c: C, ox: number, base: string, dark: string): void 
   c.fillRect(ox + 4, 3, 8, 3);
 }
 
-export function gradientSky(c: C, top: string, bottom: string): void {
+/** Where a sky's light comes from: a sun (or glow) at (x, y) of radius r, with a halo of radius `halo`. */
+export interface SkyLight {
+  x: number;
+  y: number;
+  r: number;
+  /** Disc colour, and the glow colour as 'r,g,b'. */
+  core: string;
+  glow: string;
+  halo: number;
+  /** Strength of the glow at the centre (0..1). */
+  glowAlpha?: number;
+  /** A white-hot inner disc for very bright suns. */
+  hot?: boolean;
+}
+
+const DEFAULT_SUN: SkyLight = { x: 820, y: 90, r: 42, core: '#fde047', glow: '254,240,138', halo: 110 };
+
+export function gradientSky(c: C, top: string, bottom: string, sun: SkyLight = DEFAULT_SUN): void {
   const g = c.createLinearGradient(0, 0, 0, 540);
   g.addColorStop(0, top);
   g.addColorStop(1, bottom);
   c.fillStyle = g;
   c.fillRect(0, 0, 960, 540);
-  const sun = c.createRadialGradient(820, 90, 10, 820, 90, 110);
-  sun.addColorStop(0, 'rgba(254,240,138,1)');
-  sun.addColorStop(0.4, 'rgba(254,240,138,0.6)');
-  sun.addColorStop(1, 'rgba(254,240,138,0)');
-  c.fillStyle = sun;
-  c.fillRect(700, 0, 260, 220);
-  circle(c, 820, 90, 42, '#fde047', 0);
+  const a = sun.glowAlpha ?? 1;
+  const glow = c.createRadialGradient(sun.x, sun.y, sun.r * 0.25, sun.x, sun.y, sun.halo);
+  glow.addColorStop(0, `rgba(${sun.glow},${a})`);
+  glow.addColorStop(0.4, `rgba(${sun.glow},${a * 0.6})`);
+  glow.addColorStop(1, `rgba(${sun.glow},0)`);
+  c.fillStyle = glow;
+  c.fillRect(sun.x - sun.halo, sun.y - sun.halo, sun.halo * 2, sun.halo * 2);
+  circle(c, sun.x, sun.y, sun.r, sun.core, 0);
+  if (sun.hot) circle(c, sun.x, sun.y, sun.r * 0.72, '#ffffff', 0);
+}
+
+/**
+ * A sunburst where the sun hits the water surface at (sx, 0), with light rays fanning out from it.
+ * Shared by the reef and the sunken ship so their rays always come from the visible light.
+ */
+export function surfaceSunburst(c: C, sx: number, ray: string): void {
+  c.fillStyle = ray;
+  for (const a of [-0.55, -0.25, 0.05, 0.32, 0.6]) {
+    const w = 0.07;
+    c.beginPath();
+    c.moveTo(sx + Math.tan(a - w) * 30, 0);
+    c.lineTo(sx + Math.tan(a + w) * 30, 0);
+    c.lineTo(sx + Math.tan(a + w) * 560, 560);
+    c.lineTo(sx + Math.tan(a - w) * 560, 560);
+    c.closePath();
+    c.fill();
+  }
+  const glow = c.createRadialGradient(sx, 0, 6, sx, 0, 170);
+  glow.addColorStop(0, 'rgba(255,255,240,0.75)');
+  glow.addColorStop(0.35, 'rgba(255,255,240,0.25)');
+  glow.addColorStop(1, 'rgba(255,255,240,0)');
+  c.fillStyle = glow;
+  c.fillRect(sx - 170, 0, 340, 170);
+  ellipse(c, sx, 2, 44, 10, 'rgba(255,255,255,0.85)', 0);
 }
 
 /** One soft cartoon cloud: merged puffs with a flat bottom and a little blue shading underneath. */
@@ -380,3 +424,154 @@ export function featherWing(c: C, sx: number, sy: number, f: number, color: stri
   for (let i = 0; i < 4; i++) line(c, sx + 1, sy + dir, tips[i * 2] * 0.7 + sx * 0.3, tips[i * 2 + 1] * 0.7 + sy * 0.3, vein, 1);
 }
 
+
+/*
+ * Terrain edge variants. Every tileset sheet starts with five 32px frames (top, fill, one-way platform,
+ * dirt, cracked). autoTiles() adds frames after them: the top and the fill once for each combination of
+ * exposed sides (left, right, underside), with a dark rim along the open edges, rounded outer corners,
+ * a cap that wraps over the corner on top tiles and a soft shadow under the lip, plus two extra fill
+ * variants so big walls don't show a grid. LevelScene.createMap picks a frame from each tile's neighbours.
+ */
+export const EDGE_LEFT = 1;
+export const EDGE_RIGHT = 2;
+export const EDGE_UNDER = 4;
+/** First top frame: frame TOP_EDGES + mask (mask 0..7 from the EDGE_ bits). */
+export const TOP_EDGES = 5;
+/** First fill frame: frame FILL_EDGES + mask. */
+export const FILL_EDGES = 13;
+/** Two more plain fill frames (nothing exposed) with different stains and pebbles. */
+export const FILL_VARIANTS = [21, 22];
+/** Total frames in a tileset sheet, and its width. */
+export const TILE_FRAMES = 23;
+export const TILESET_W = TILE_FRAMES * 32;
+
+export interface EdgeStyle {
+  /** The cap (grass, sand, ledge) colour that wraps over a corner, and a darker shade of it. */
+  cap: string;
+  capDark: string;
+  /** Where the cap and its decorations end: the shadow under the lip starts here. */
+  lip: number;
+  /** Stain and pebble colours for the fill variants. */
+  specks: string[];
+  /** Draws the tileset's fill at x offset ox. Given, the fill variants are drawn with it (fresh pebbles, nails). */
+  fill?: (ox: number) => void;
+}
+
+/** Rounded-rectangle path with a radius per corner (top-left, top-right, bottom-right, bottom-left). */
+function cornerPath(c: C, x0: number, y0: number, x1: number, y1: number, r: [number, number, number, number]): void {
+  c.beginPath();
+  c.moveTo(x0 + r[0], y0);
+  c.lineTo(x1 - r[1], y0);
+  if (r[1]) c.arcTo(x1, y0, x1, y0 + r[1], r[1]);
+  c.lineTo(x1, y1 - r[2]);
+  if (r[2]) c.arcTo(x1, y1, x1 - r[2], y1, r[2]);
+  c.lineTo(x0 + r[3], y1);
+  if (r[3]) c.arcTo(x0, y1, x0, y1 - r[3], r[3]);
+  c.lineTo(x0, y0 + r[0]);
+  if (r[0]) c.arcTo(x0, y0, x0 + r[0], y0, r[0]);
+  c.closePath();
+}
+
+function edgeFrame(c: C, frame: number, top: boolean, mask: number, s: EdgeStyle, variant: number, src = top ? 0 : 1): void {
+  const sheet = c.canvas;
+  const o = document.createElement('canvas');
+  o.width = 32;
+  o.height = 32;
+  const g = o.getContext('2d')!;
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  const L = (mask & EDGE_LEFT) !== 0;
+  const R = (mask & EDGE_RIGHT) !== 0;
+  const U = (mask & EDGE_UNDER) !== 0;
+  // Sides that aren't open sit outside the frame, so the rim only shows along the open ones.
+  const x0 = L ? 0 : -8;
+  const x1 = R ? 32 : 40;
+  const y0 = top ? 0 : -8;
+  const y1 = U ? 32 : 40;
+  const rad = 7;
+  const radii: [number, number, number, number] = [top && L ? rad : 0, top && R ? rad : 0, U && R ? rad : 0, U && L ? rad : 0];
+  cornerPath(g, x0, y0, x1, y1, radii);
+  g.save();
+  g.clip();
+  g.drawImage(sheet, src * 32, 0, 32, 32, 0, 0, 32, 32);
+  if (!top || variant > 0) {
+    // Stains and pebbles, different in every frame, so repeated fill doesn't read as a grid.
+    const r = rng(frame * 97 + variant * 13 + 5);
+    const n = 2 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) {
+      const px = 4 + r() * 24;
+      const py = (top ? s.lip + 6 : 3) + r() * (top ? 26 - s.lip - 6 : 26);
+      g.globalAlpha = 0.2 + r() * 0.2;
+      g.fillStyle = s.specks[i % s.specks.length];
+      g.beginPath();
+      g.ellipse(px, py, 1.4 + r() * 2.4, 1 + r() * 1.6, r() * 3, 0, TAU);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  // Open sides and undersides fall into shade.
+  if (L) {
+    const sh = g.createLinearGradient(0, 0, 6, 0);
+    sh.addColorStop(0, 'rgba(15,23,42,0.22)');
+    sh.addColorStop(1, 'rgba(15,23,42,0)');
+    g.fillStyle = sh;
+    g.fillRect(0, top ? s.lip : 0, 6, 32);
+  }
+  if (R) {
+    const sh = g.createLinearGradient(32, 0, 26, 0);
+    sh.addColorStop(0, 'rgba(15,23,42,0.3)');
+    sh.addColorStop(1, 'rgba(15,23,42,0)');
+    g.fillStyle = sh;
+    g.fillRect(26, top ? s.lip : 0, 6, 32);
+  }
+  if (U) {
+    const sh = g.createLinearGradient(0, 32, 0, 24);
+    sh.addColorStop(0, 'rgba(15,23,42,0.35)');
+    sh.addColorStop(1, 'rgba(15,23,42,0)');
+    g.fillStyle = sh;
+    g.fillRect(0, 24, 32, 8);
+  }
+  if (top) {
+    // A soft shadow under the lip of the cap.
+    const sh = g.createLinearGradient(0, s.lip, 0, s.lip + 6);
+    sh.addColorStop(0, 'rgba(15,23,42,0.28)');
+    sh.addColorStop(1, 'rgba(15,23,42,0)');
+    g.fillStyle = sh;
+    g.fillRect(0, s.lip, 32, 6);
+    // The cap wraps over an open corner and hangs a little way down the side.
+    const drop = Math.min(s.lip + 6, U ? 24 : 30);
+    for (const [open, x] of [[L, 0], [R, 27]] as const) {
+      if (!open) continue;
+      g.beginPath();
+      roundRectPath(g, x, 0, 5, drop, 2.5);
+      g.fillStyle = s.cap;
+      g.fill();
+      g.fillStyle = s.capDark;
+      g.fillRect(x === 0 ? 4 : 27, 2, 1, drop - 4);
+    }
+    // A bright highlight along the top edge.
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(L ? 4 : 0, 2, 32 - (L ? 4 : 0) - (R ? 4 : 0), 1.5);
+  }
+  // The dark outline rim on open edges (half the stroke is clipped away, leaving 2px inside).
+  cornerPath(g, x0, y0, x1, y1, radii);
+  g.lineWidth = 4;
+  g.strokeStyle = OUT;
+  g.stroke();
+  g.restore();
+  c.clearRect(frame * 32, 0, 32, 32);
+  c.drawImage(o, frame * 32, 0);
+}
+
+/** Draws the edge and fill-variant frames after the first five frames of a tileset sheet. */
+export function autoTiles(c: C, s: EdgeStyle): void {
+  // Fresh fills first (seeded by their position), so the variants and the walls don't all match.
+  const fills = s.fill ? FILL_VARIANTS : [1, 1];
+  if (s.fill) for (const f of FILL_VARIANTS) s.fill(f * 32);
+  for (let m = 0; m < 8; m++) {
+    edgeFrame(c, TOP_EDGES + m, true, m, s, 0);
+    edgeFrame(c, FILL_EDGES + m, false, m, s, 0, m === 0 ? 1 : fills[m % 2]);
+  }
+  edgeFrame(c, FILL_VARIANTS[0], false, 0, s, 1, fills[0]);
+  edgeFrame(c, FILL_VARIANTS[1], false, 0, s, 2, fills[1]);
+}

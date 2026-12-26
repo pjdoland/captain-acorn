@@ -12,6 +12,8 @@ import { recordLevel, type LevelResult } from '../save';
 import { addBackdrop, backdropKey, scrollBackdrop, type LiveLayer } from '../backdrop';
 import { Seesaw } from '../entities/Seesaw';
 import { difficultySettings, type DifficultySettings } from '../difficulty';
+import { EDGE_LEFT, EDGE_RIGHT, EDGE_UNDER, TOP_EDGES, FILL_EDGES, FILL_VARIANTS, rng } from '../draw';
+import { CHAIN_GLINT_FRAMES, type DecalTheme } from '../artScenes';
 
 type Sprite = Phaser.Physics.Arcade.Sprite;
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
@@ -20,10 +22,13 @@ const WALKER_CHARS: Record<string, WalkerKind> = { b: 'croc', a: 'croca', k: 'cr
 const FLYER_BY_WORLD: Record<WorldId, FlyerKind> = { 1: 'pigeon', 2: 'pigeon', 3: 'fish', 4: 'vulture' };
 const DIRT_TINT: Record<WorldId, number> = { 1: 0xc08457, 2: 0xfcd34d, 3: 0xfef3c7, 4: 0xfde68a };
 
-/** Tile indexes in each world's tileset. */
-const T_TOP = 0;
-const T_FILL = 1;
+/** Tile indexes in each world's tileset (edge variants of the ground come after these: see autoTiles). */
 const T_PLATFORM = 2;
+/** Decal kinds per theme (see DECALS in artScenes). */
+const DECAL_KINDS = 4;
+/** Height of a checkpoint cloth's top above the floor, lowered and raised. */
+const CLOTH_LOW = 26;
+const CLOTH_HIGH = 61;
 const T_DIRT = 3;
 const T_CRACKED = 4;
 
@@ -58,6 +63,8 @@ export class LevelScene extends Phaser.Scene {
   /** Soft shadows under the hero and enemies (and fixed ones under pickups). */
   private shadows = new Map<Phaser.GameObjects.GameObject, Phaser.GameObjects.Image>();
   private chainStreak = 0;
+  /** Halos and glints that follow the chains in the level. */
+  private chainShine: { item: Sprite; halo: Phaser.GameObjects.Image; glint: Phaser.GameObjects.Sprite; sweep: { t: number } }[] = [];
   private lastChainAt = -1000;
   /** For the wrong-hero nudge: how long the hero has been pushing against an obstacle, and which hero it needs. */
   private stuckFor = 0;
@@ -100,6 +107,7 @@ export class LevelScene extends Phaser.Scene {
     this.secretFound = false;
     this.shadows = new Map();
     this.chainStreak = 0;
+    this.chainShine = [];
     this.lastChainAt = -1000;
     this.stuckFor = 0;
     this.stuckNeeds = null;
@@ -120,7 +128,13 @@ export class LevelScene extends Phaser.Scene {
 
     this.createBackground();
     this.createMap(rows);
+    this.createDecals(rows);
     this.createEffects();
+    for (const k of ['flag', 'goal']) {
+      const key = `${k}-wave`;
+      const prefix = k === 'flag' ? 'flag-cloth-on' : 'goal-cloth';
+      if (!this.anims.exists(key)) this.anims.create({ key, frames: [{ key: `${prefix}-0` }, { key: `${prefix}-1` }], frameRate: 4, repeat: -1 });
+    }
 
     this.enemies = this.physics.add.group();
     this.acorns = this.physics.add.group({ allowGravity: false });
@@ -147,9 +161,11 @@ export class LevelScene extends Phaser.Scene {
     // Switching tabs or putting the tablet to sleep pauses the game, with no buttons left held down.
     this.game.events.on(Phaser.Core.Events.HIDDEN, this.onHidden, this);
     this.events.on('postupdate', this.updateShadows, this);
+    this.events.on('postupdate', this.updateChainShine, this);
     this.events.once('shutdown', () => {
       this.events.off('resume', this.onResume, this);
       this.events.off('postupdate', this.updateShadows, this);
+      this.events.off('postupdate', this.updateChainShine, this);
       this.game.events.off(Phaser.Core.Events.HIDDEN, this.onHidden, this);
       setJetSound(false);
       this.scene.stop('Hud');
@@ -175,7 +191,7 @@ export class LevelScene extends Phaser.Scene {
   private createMap(rows: string[]): void {
     const data = rows.map((r, y) =>
       Array.from(r, (ch, x) => {
-        if (ch === '#') return y > 0 && rows[y - 1][x] === '#' ? T_FILL : T_TOP;
+        if (ch === '#') return this.terrainFrame(rows, x, y);
         if (ch === '=') return T_PLATFORM;
         if (ch === 'D') return T_DIRT;
         if (ch === 'X') return T_CRACKED;
@@ -187,7 +203,8 @@ export class LevelScene extends Phaser.Scene {
     const tiles = map.addTilesetImage('tiles', tilesetKey, TILE, TILE, 0, 0)!;
     this.layer = map.createLayer(0, tiles, 0, 0)!;
     this.layer.setDepth(2);
-    this.layer.setCollision([T_TOP, T_FILL, T_DIRT, T_CRACKED]);
+    // Everything solid collides: the plain frames, dirt, cracked rock and every edge variant.
+    this.layer.setCollisionByExclusion([-1, T_PLATFORM]);
     // One-way platforms: you can jump up through them and land on top.
     this.layer.forEachTile((t) => {
       if (t.index === T_PLATFORM) t.setCollision(false, false, true, false);
@@ -197,6 +214,25 @@ export class LevelScene extends Phaser.Scene {
     if (new URLSearchParams(window.location.search).has('debug')) {
       this.physics.world.createDebugGraphic();
     }
+  }
+
+  /**
+   * Which ground frame a '#' cell uses: a top (open above) or a fill, picked by which sides are open,
+   * so platform ends and pit walls get rims and rounded corners. Plain fill gets a random variant.
+   */
+  private terrainFrame(rows: string[], x: number, y: number): number {
+    const solid = (cx: number, cy: number) => {
+      if (cx < 0 || cx >= rows[0].length || cy >= rows.length) return true;
+      if (cy < 0) return false;
+      return '#DX'.includes(rows[cy][cx]);
+    };
+    const top = !(y > 0 && rows[y - 1][x] === '#');
+    const mask = (solid(x - 1, y) ? 0 : EDGE_LEFT) | (solid(x + 1, y) ? 0 : EDGE_RIGHT) | (solid(x, y + 1) ? 0 : EDGE_UNDER);
+    if (top) return TOP_EDGES + mask;
+    if (mask) return FILL_EDGES + mask;
+    const h = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(this.levelIndex + 1, 83492791)) >>> 0;
+    const pick = h % 3;
+    return pick === 0 ? FILL_EDGES : FILL_VARIANTS[pick - 1];
   }
 
   private createEffects(): void {
@@ -259,15 +295,18 @@ export class LevelScene extends Phaser.Scene {
             }
             const shadow = this.addFixedShadow(px, py);
             if (shadow) item.setData('shadow', shadow);
+            if (ch === 'c') this.addChainShine(item, x);
             break;
           }
           case '*':
             this.twinkle(px, py);
             break;
           case 'C': {
-            const flag = this.add.image(px, floor - 32, 'flag-off').setDepth(3);
+            const flag = this.add.image(px, floor - 32, 'flag-pole').setDepth(3);
+            // The cloth starts lowered at the foot of the pole and is raised when the hero reaches it.
+            const cloth = this.add.sprite(px, floor - CLOTH_LOW, 'flag-cloth-off').setOrigin(0, 0).setDepth(3);
             // The trigger is a tall column so flying over the flag still counts.
-            const zone = this.add.zone(px, floor / 2, 40, floor).setData('flag', flag);
+            const zone = this.add.zone(px, floor / 2, 40, floor).setData('flag', flag).setData('cloth', cloth).setData('floor', floor);
             this.checkpoints.add(zone);
             break;
           }
@@ -384,6 +423,97 @@ export class LevelScene extends Phaser.Scene {
     else this.dust.explode(Math.round(3 + strength * 6), x, y - 2);
   }
 
+  /** Raises a checkpoint's cloth up the pole with a bounce, then sets it waving. */
+  private raiseFlag(zone: Phaser.GameObjects.Zone): void {
+    const cloth = zone.getData('cloth') as Phaser.GameObjects.Sprite;
+    const floor = zone.getData('floor') as number;
+    this.tweens.killTweensOf(cloth);
+    cloth.setTexture('flag-cloth-on-0').play('flag-wave');
+    this.tweens.add({ targets: cloth, y: floor - CLOTH_HIGH, duration: 400, ease: 'Back.easeOut' });
+    if (!zone.getData('glint')) zone.setData('glint', this.flagGlint(cloth.x - 1, floor - 60, 300));
+  }
+
+  /** Lowers a checkpoint's cloth again (when a hard-mode restart resets the checkpoints). */
+  private lowerFlag(zone: Phaser.GameObjects.Zone): void {
+    const cloth = zone.getData('cloth') as Phaser.GameObjects.Sprite;
+    this.tweens.killTweensOf(cloth);
+    cloth.stop().setTexture('flag-cloth-off').setY((zone.getData('floor') as number) - CLOTH_LOW);
+    (zone.getData('glint') as Phaser.GameObjects.Image | undefined)?.destroy();
+    zone.setData('glint', undefined);
+  }
+
+  /** An occasional little glint on a flagpole's knob. */
+  private flagGlint(x: number, y: number, delay: number): Phaser.GameObjects.Image {
+    const g = this.add.image(x, y, 'twinkle').setDepth(4).setScale(0).setAlpha(0.95);
+    this.tweens.add({ targets: g, scale: 0.7, angle: 90, duration: 260, yoyo: true, repeat: -1, repeatDelay: 2600, delay: 600 + delay });
+    return g;
+  }
+
+  /** A soft warm halo behind a chain and a white glint that sweeps across it now and then. */
+  private addChainShine(item: Sprite, col: number): void {
+    const halo = this.add.image(item.x, item.y, 'chain-halo').setDepth(3.9).setAlpha(0.8);
+    const glint = this.add.sprite(item.x, item.y, 'chain-glint', 0).setDepth(4.1).setVisible(false);
+    const sweep = { t: 0 };
+    this.tweens.add({
+      targets: sweep,
+      t: 1,
+      duration: 320,
+      repeat: -1,
+      repeatDelay: 2200,
+      delay: 300 + (col % 7) * 260,
+      onRepeat: () => glint.setVisible(false),
+      onUpdate: () => {
+        glint.setVisible(sweep.t > 0 && sweep.t < 1).setFrame(Math.min(CHAIN_GLINT_FRAMES - 1, Math.floor(sweep.t * CHAIN_GLINT_FRAMES)));
+      },
+    });
+    this.tweens.add({ targets: halo, scale: 1.15, alpha: 0.55, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.chainShine.push({ item, halo, glint, sweep });
+  }
+
+  /** Keeps chain halos and glints on their chains (they bob and get pulled in), and removes them with the chain. */
+  private updateChainShine(): void {
+    this.chainShine = this.chainShine.filter((s) => {
+      if (!s.item.active || s.item.getData('pulled')) {
+        this.tweens.killTweensOf([s.halo, s.sweep]);
+        s.halo.destroy();
+        s.glint.destroy();
+        return false;
+      }
+      s.halo.setPosition(s.item.x, s.item.y);
+      s.glint.setPosition(s.item.x, s.item.y).setAngle(s.item.angle);
+      return true;
+    });
+  }
+
+  /**
+   * Small props on some ground tops (AC units on roofs, dandelions, shells, pottery, bones, rope). Seeded per
+   * level so they're always in the same places. They don't collide, sit behind everything that moves, and
+   * keep clear of pickups, signs, flags and other things placed in the level.
+   */
+  private createDecals(rows: string[]): void {
+    const theme: DecalTheme = this.def.theme ?? (['city', 'playground', 'reef', 'desert'] as const)[this.def.world - 1];
+    const kinds = DECAL_KINDS;
+    const r = rng(9173 + this.levelIndex * 7919);
+    const clear = (x: number, y: number) => y < 0 || x < 0 || x >= rows[0].length || '.bakmspj'.includes(rows[y][x]);
+    let last = -10;
+    for (let y = 1; y < rows.length; y++) {
+      for (let x = 1; x < rows[y].length - 1; x++) {
+        const roll = r();
+        if (rows[y][x] !== '#' || rows[y - 1][x] === '#' || x - last < 3 || roll > 0.13) continue;
+        // Only on flat ground with nothing placed just above or beside.
+        if (rows[y][x - 1] !== '#' || rows[y][x + 1] !== '#') continue;
+        let ok = true;
+        for (let dx = -2; dx <= 2 && ok; dx++) ok = clear(x + dx, y - 1) && clear(x + dx, y - 2);
+        if (!ok) continue;
+        const frame = `${theme}-${Math.floor(r() * kinds)}`;
+        const d = this.add.image(x * TILE + TILE / 2 + (r() - 0.5) * 10, y * TILE + 3, 'decals', frame).setOrigin(0.5, 1).setDepth(1.5);
+        if (r() < 0.5) d.setFlipX(true);
+        last = x;
+      }
+      last = -10;
+    }
+  }
+
   private createSign(x: number, floor: number, kind: HeroKind): void {
     this.add.image(x, floor - 25, 'sign').setDepth(1);
     const face = this.add.image(x, floor - 33, `${kind}-0`).setScale(0.6).setDepth(1);
@@ -404,8 +534,7 @@ export class LevelScene extends Phaser.Scene {
         const px = x * TILE + TILE / 2;
         const h = (y - top) * TILE;
         const beam = this.add.tileSprite(px, top * TILE, TILE, h, 'laser').setOrigin(0.5, 0).setDepth(4);
-        // Underwater these are electric barriers.
-        if (this.def.water) beam.setTint(0xfde047);
+        // Lasers stay red everywhere (underwater too), so they never look like gold chains or coins.
         this.tweens.add({ targets: beam, alpha: 0.55, duration: 120, yoyo: true, repeat: -1 });
         this.add.image(px, y * TILE - 6, 'laser-base').setDepth(4);
         const zone = this.add.zone(px, top * TILE + h / 2, 14, h);
@@ -426,8 +555,9 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private createExit(x: number, floor: number): void {
-    const exit = this.add.image(x, floor - 48, 'goal').setDepth(3);
-    this.tweens.add({ targets: exit, scaleX: 1.06, scaleY: 1.06, duration: 600, yoyo: true, repeat: -1 });
+    this.add.image(x, floor - 48, 'goal-pole').setDepth(3);
+    this.add.sprite(x, floor - 89, 'goal-cloth-0').setOrigin(0, 0).setDepth(3).play('goal-wave');
+    this.flagGlint(x - 2, floor - 88, 0);
     // The exit only counts when the hero is standing on the ground at the flag. Jumping, jetpacking or
     // swimming over it does not finish the level, so chains scattered past the flag can still be collected.
     // (Checkpoints are different: their trigger is a tall column so flying over still counts.)
@@ -703,7 +833,7 @@ export class LevelScene extends Phaser.Scene {
     if (zone.getData('on')) return;
     const flag = zone.getData('flag') as Phaser.GameObjects.Image;
     zone.setData('on', true);
-    flag.setTexture('flag-on');
+    this.raiseFlag(zone);
     this.respawn = { x: flag.x, y: flag.y + 8 };
     if (this.diff.checkpointRefill) this.player.hearts = this.player.maxHearts;
     sfx.checkpoint();
@@ -955,7 +1085,7 @@ export class LevelScene extends Phaser.Scene {
         this.respawn = { ...this.startPoint };
         for (const z of this.checkpoints.getChildren()) {
           z.setData('on', false);
-          (z.getData('flag') as Phaser.GameObjects.Image).setTexture('flag-off');
+          this.lowerFlag(z as Phaser.GameObjects.Zone);
         }
       }
       this.respawnPlayer();
