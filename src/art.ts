@@ -33,7 +33,7 @@ function helmet(c: C, x: number, y: number, r: number, color: string): void {
 
 export type Pose = 'run' | 'jump' | 'fall' | 'hurt';
 
-function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = 'run'): void {
+export function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = 'run'): void {
   if (pose === 'hurt') {
     // Knocked back: the whole hero tips over, with a sweat drop and a little star.
     c.save();
@@ -292,7 +292,7 @@ export const TURKEY_FEATHERS = 9;
 const FEATHER_SHOT_ORDER = [0, 8, 1, 7, 2, 6, 3, 5, 4];
 export const FEATHER_COLORS = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
 
-function drawTurkey(c: C, tired: boolean, feathers = TURKEY_FEATHERS): void {
+export function drawTurkey(c: C, tired: boolean, feathers = TURKEY_FEATHERS): void {
   const cols = FEATHER_COLORS;
   const gone = new Set(FEATHER_SHOT_ORDER.slice(0, TURKEY_FEATHERS - feathers));
   for (let i = 0; i < TURKEY_FEATHERS; i++) {
@@ -333,7 +333,7 @@ function drawTurkey(c: C, tired: boolean, feathers = TURKEY_FEATHERS): void {
   }
 }
 
-function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired'): void {
+export function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired'): void {
   const G = '#16a34a';
   const D = '#166534';
   poly(c, [4, 74, 62, 52, 62, 94], G);

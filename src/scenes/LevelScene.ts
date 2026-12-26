@@ -12,6 +12,9 @@ import { recordLevel, type LevelResult } from '../save';
 import { addBackdrop, backdropKey, scrollBackdrop, type LiveLayer } from '../backdrop';
 import { Seesaw } from '../entities/Seesaw';
 import { difficultySettings, type DifficultySettings } from '../difficulty';
+import { baseScale } from '../draw';
+import { ensureMenuArt, heroKey } from '../artMenu';
+import { irisClose, irisOpen } from './WipeScene';
 
 type Sprite = Phaser.Physics.Arcade.Sprite;
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
@@ -140,7 +143,8 @@ export class LevelScene extends Phaser.Scene {
     cam.setBounds(0, 0, this.worldW, this.worldH);
     cam.startFollow(this.player, true, 0.12, 0.12);
     cam.setDeadzone(120, 80);
-    cam.fadeIn(300);
+    // The iris opens on the hero (and follows them if they move while it opens).
+    irisOpen(this, () => ({ x: this.player.x - cam.scrollX, y: this.player.y - cam.scrollY }), false);
 
     this.controls = new Controls(this);
     this.events.on('resume', this.onResume, this);
@@ -981,49 +985,151 @@ export class LevelScene extends Phaser.Scene {
     this.time.delayedCall(900, () => this.showComplete());
   }
 
+  /**
+   * The level-complete card: a 'Great Job!' ribbon, a cheering hero, and three medal slots (chains, crown,
+   * gem) that fill in one by one. The tally takes about a second and a half; a tap skips straight to the end.
+   */
   private showComplete(): void {
     this.scene.stop('Hud');
-    const panel = this.add.container(GAME_W / 2, GAME_H / 2).setScrollFactor(0).setDepth(200);
-    const bg = this.add.rectangle(0, 0, 560, 300, 0x1e293b, 0.96).setStrokeStyle(6, 0xfacc15);
-    const title = this.add.text(0, -100, 'Great Job!', textStyle(56, '#facc15')).setOrigin(0.5);
-    const chain = this.add.image(-70, 0, 'chain').setScale(2);
-    const count = this.add.text(-30, 0, `${this.chainsGot} / ${this.chainsTotal}`, textStyle(44)).setOrigin(0, 0.5);
+    ensureMenuArt(this);
+    const panel = this.add.container(GAME_W / 2, GAME_H / 2 + 6).setScrollFactor(0).setDepth(200);
+    const card = this.add.image(0, 0, 'ui-card').setScale(baseScale(this, 'ui-card'));
+    const ribbon = this.add.image(0, -150, 'ui-ribbon').setScale(baseScale(this, 'ui-ribbon'));
+    const title = this.add.text(0, -158, 'Great Job!', textStyle(46, '#ffffff', '#7f1d1d')).setOrigin(0.5);
     // A tapping hand (not words) says "tap to go on".
-    const hint = this.add.image(0, 104, 'tap-hand').setScale(0.9);
-    const keyHint = this.add.text(40, 112, 'SPACE', textStyle(16, '#cbd5e1')).setOrigin(0, 0.5);
-    panel.add([bg, title, chain, count, hint, keyHint]);
+    const hint = this.add.image(0, 136, 'tap-hand').setScale(0.9);
+    const keyHint = this.add.text(40, 144, 'SPACE', textStyle(16, '#64748b', '#fef3c7')).setOrigin(0, 0.5);
+    panel.add([card, ribbon, title, hint, keyHint]);
+
     const perfect = this.chainsGot >= this.chainsTotal;
-    if (perfect) {
-      // Every chain: a crown, a callout and an extra fanfare.
-      const crown = this.add.image(170, -6, 'crown').setScale(1.6);
-      const all = this.add.text(0, 50, 'ALL CHAINS!', textStyle(32, '#fde047')).setOrigin(0.5);
-      panel.add([crown, all]);
-      this.tweens.add({ targets: crown, angle: { from: -10, to: 10 }, duration: 500, yoyo: true, repeat: -1 });
-      this.time.delayedCall(700, () => sfx.allChains());
-    } else if (this.result.newBest) {
-      panel.add(this.add.text(0, 50, 'NEW BEST!', textStyle(30, '#86efac')).setOrigin(0.5));
-    }
-    if (this.secretFound) panel.add(this.add.image(-170, -6, 'gem').setScale(1.4));
+    const SLOT_Y = -30;
+    const slotX = [-150, 0, 150];
+    for (const x of slotX) panel.add(this.add.image(x, SLOT_Y, 'ui-slot'));
+    // Empty slots show a dim silhouette of what goes there.
+    const ghost = (x: number, key: string, scale: number) =>
+      this.add.image(x, SLOT_Y, key).setScale(scale).setTint(0x0f172a).setAlpha(0.45);
+    const chain = this.add.image(slotX[0], SLOT_Y, 'chain').setScale(2);
+    const count = this.add.text(slotX[0], SLOT_Y + 62, `0 / ${this.chainsTotal}`, textStyle(34)).setOrigin(0.5);
+    const crownGhost = ghost(slotX[1], 'crown', 1.3);
+    const gemGhost = ghost(slotX[2], 'gem', 1.5);
+    const crown = this.add.image(slotX[1], SLOT_Y, 'crown').setScale(1.3).setVisible(false);
+    const gem = this.add.image(slotX[2], SLOT_Y, 'gem').setScale(1.5).setVisible(false);
+    if (this.chainsGot === 0) chain.setTint(0x0f172a).setAlpha(0.45);
+    panel.add([chain, count, crownGhost, gemGhost, crown, gem]);
+    const callout = perfect
+      ? this.add.text(0, 86, 'ALL CHAINS!', textStyle(32, '#fde047'))
+      : this.result.newBest
+        ? this.add.text(0, 86, 'NEW BEST!', textStyle(30, '#86efac'))
+        : undefined;
+    callout?.setOrigin(0.5).setVisible(false);
+    if (callout) panel.add(callout);
+
+    // The hero cheers, bouncing, at the corner of the card.
+    const heroTex = heroKey(this.player.kind, 'cheer', !!this.def.water);
+    const heroBase = 2.4 * baseScale(this, heroTex);
+    const hero = this.add.image(-262, 92, heroTex).setScale(heroBase);
+    panel.add(hero);
+    this.tweens.add({ targets: hero, y: 62, duration: 300, yoyo: true, repeat: -1, ease: 'Quad.easeOut' });
+    this.tweens.add({ targets: hero, scaleX: heroBase * 1.08, scaleY: heroBase * 0.92, duration: 120, yoyo: true, repeat: -1, repeatDelay: 480, delay: 480 });
+
+    // Sparkles in front of the card (screen space).
+    const sparkle = this.add
+      .particles(0, 0, 'spark', { speed: { min: 60, max: 200 }, lifespan: 600, scale: { start: 1, end: 0 }, tint: [0xfacc15, 0xffffff], emitting: false })
+      .setScrollFactor(0)
+      .setDepth(201);
+    const burst = (x: number, n: number) => sparkle.explode(n, panel.x + x, panel.y + SLOT_Y);
+    const pop = (o: Phaser.GameObjects.Image | Phaser.GameObjects.Text, to: number) => {
+      this.tweens.add({ targets: o, scale: { from: to * 1.35, to }, duration: 140, ease: 'Quad.easeOut' });
+    };
+
     panel.setScale(0.5).setAlpha(0);
     this.tweens.add({ targets: panel, scale: 1, alpha: 1, duration: 300, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: hint, y: 98, scale: 0.8, duration: 450, yoyo: true, repeat: -1 });
+    this.tweens.add({ targets: hint, y: 130, scale: 0.8, duration: 450, yoyo: true, repeat: -1 });
+
+    // The tally: chains count up with a tick, then the crown drops in, then the gem slides in.
+    const steps: Phaser.Time.TimerEvent[] = [];
+    let done = false;
+    const at = (ms: number, fn: () => void) => steps.push(this.time.delayedCall(ms, fn));
+    const showCrown = (animate: boolean) => {
+      crown.setVisible(true);
+      crownGhost.setVisible(false);
+      this.tweens.add({ targets: crown, angle: { from: -10, to: 10 }, duration: 500, yoyo: true, repeat: -1 });
+      if (!animate) return;
+      crown.y = SLOT_Y - 120;
+      this.tweens.add({ targets: crown, y: SLOT_Y, duration: 380, ease: 'Bounce.easeOut' });
+      this.time.delayedCall(260, () => burst(slotX[1], 22));
+      sfx.allChains();
+    };
+    const showGem = (animate: boolean) => {
+      gem.setVisible(true);
+      gemGhost.setVisible(false);
+      if (!animate) return;
+      gem.x = slotX[2] + 160;
+      gem.setAlpha(0);
+      this.tweens.add({ targets: gem, x: slotX[2], alpha: 1, duration: 260, ease: 'Back.easeOut', onComplete: () => burst(slotX[2], 14) });
+      sfx.secret();
+    };
+    const tallyStart = 350;
+    const tickMs = this.chainsGot > 0 ? Math.min(90, 700 / this.chainsGot) : 0;
+    for (let i = 1; i <= this.chainsGot; i++) {
+      at(tallyStart + i * tickMs, () => {
+        count.setText(`${i} / ${this.chainsTotal}`);
+        pop(chain, 2);
+        sfx.chain(Math.min(i, 8));
+      });
+    }
+    let t = tallyStart + this.chainsGot * tickMs + 200;
+    if (callout) {
+      at(t, () => {
+        callout.setVisible(true);
+        pop(callout, 1);
+      });
+    }
+    if (perfect) {
+      at(t, () => showCrown(true));
+      t += 450;
+    }
+    if (this.secretFound) {
+      at(t, () => showGem(true));
+      t += 300;
+    }
+    at(t, () => (done = true));
+
+    /** Jump to the end of the tally (a tap while it runs). */
+    const skip = () => {
+      for (const e of steps) e.remove(false);
+      steps.length = 0;
+      count.setText(`${this.chainsGot} / ${this.chainsTotal}`);
+      callout?.setVisible(true).setScale(1);
+      if (perfect && !crown.visible) showCrown(false);
+      if (this.secretFound && !gem.visible) showGem(false);
+      done = true;
+    };
 
     let leaving = false;
+    let armedAt = Infinity;
     const go = () => {
       if (leaving) return;
-      leaving = true;
+      if (!done) {
+        skip();
+        armedAt = this.time.now + 250;
+        return;
+      }
+      if (this.time.now < armedAt) return;
       const last = this.levelIndex === LEVELS.length - 1;
-      this.cameras.main.fadeOut(300);
-      this.cameras.main.once('camerafadeoutcomplete', () => {
+      const cam = this.cameras.main;
+      const closed = irisClose(this, { x: this.player.x - cam.scrollX, y: this.player.y - cam.scrollY }, () => {
         if (last) this.scene.start('Ending');
         else this.scene.start('Map', { select: this.levelIndex + 1, unlockedNew: this.result.unlockedNew });
       });
+      if (closed) leaving = true;
     };
-    this.time.delayedCall(700, () => {
+    this.time.delayedCall(300, () => {
+      armedAt = this.time.now;
       const kb = this.input.keyboard!;
-      kb.once('keydown-SPACE', go);
-      kb.once('keydown-ENTER', go);
-      this.input.once('pointerdown', go);
+      kb.on('keydown-SPACE', go);
+      kb.on('keydown-ENTER', go);
+      this.input.on('pointerdown', go);
     });
   }
 

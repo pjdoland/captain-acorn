@@ -16,7 +16,10 @@ export function makeButton(
   icon?: string,
 ): Phaser.GameObjects.Container {
   const g = scene.add.graphics();
-  g.fillStyle(0x1e293b, 1).fillRoundedRect(-width / 2 - 4, -36, width + 8, 76, 22);
+  // Dark outline, a darker lip along the bottom, the face, and a soft highlight on top (the UI kit look).
+  const lip = Phaser.Display.Color.IntegerToColor(color).darken(22).color;
+  g.fillStyle(0x1e293b, 1).fillRoundedRect(-width / 2 - 4, -36, width + 8, 82, 22);
+  g.fillStyle(lip, 1).fillRoundedRect(-width / 2, -32, width, 74, 18);
   g.fillStyle(color, 1).fillRoundedRect(-width / 2, -32, width, 64, 18);
   g.fillStyle(0xffffff, 0.25).fillRoundedRect(-width / 2 + 10, -26, width - 20, 18, 9);
   const t = scene.add.text(icon ? 22 : 0, 0, label, textStyle(32)).setOrigin(0.5);

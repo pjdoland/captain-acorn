@@ -10,6 +10,7 @@ import { LevelScene } from './scenes/LevelScene';
 import { HudScene } from './scenes/HudScene';
 import { PauseScene } from './scenes/PauseScene';
 import { EndingScene } from './scenes/EndingScene';
+import { WipeScene } from './scenes/WipeScene';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -20,7 +21,7 @@ const config: Phaser.Types.Core.GameConfig = {
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 1300 }, debug: false } },
   input: { activePointers: 4 },
-  scene: [BootScene, TitleScene, MapScene, LevelScene, HudScene, PauseScene, EndingScene],
+  scene: [BootScene, TitleScene, MapScene, LevelScene, HudScene, PauseScene, EndingScene, WipeScene],
 };
 
 let started = false;
