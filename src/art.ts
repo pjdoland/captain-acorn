@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { HERO_KINDS, type HeroKind } from './heroes';
-import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds, drawTree } from './draw';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds, drawTree, featherWing, roundRectPath } from './draw';
 import { generateWorldArt, createWorldAnims } from './artWorlds';
+import { generateSceneArt } from './artScenes';
 
 /*
  * Placeholder art, drawn with the Canvas 2D API at startup. Every texture key used by the game
@@ -21,6 +22,12 @@ function helmet(c: C, x: number, y: number, r: number, color: string): void {
   c.arc(x, y, r, Math.PI * 1.02, Math.PI * 1.98);
   c.closePath();
   finish(c, color, 2.5);
+  // shine
+  c.beginPath();
+  c.arc(x, y, r - 3, Math.PI * 1.2, Math.PI * 1.45);
+  c.strokeStyle = 'rgba(255,255,255,0.55)';
+  c.lineWidth = 2;
+  c.stroke();
 }
 
 function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
@@ -77,6 +84,14 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
   }
   // Body armor
   rrect(c, 14, 21, 24, 19, 8, L.armor);
+  // armor shading: darker along the bottom
+  c.save();
+  c.beginPath();
+  roundRectPath(c, 15, 22, 22, 17, 7);
+  c.clip();
+  c.fillStyle = 'rgba(15,23,42,0.22)';
+  c.fillRect(14, 33, 26, 8);
+  c.restore();
   rrect(c, 18, 25, 10, 6, 3, L.light, 0);
   circle(c, 33, 35, 1.5, '#1e3a8a', 0);
   circle(c, 19, 35, 1.5, '#1e3a8a', 0);
@@ -155,55 +170,97 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
 function drawBabyCroc(c: C, armored: boolean, f: number): void {
   const G = '#22c55e';
   const D = '#15803d';
-  poly(c, [2, 18, 14, 12, 14, 22], G);
-  rrect(c, 13 + (f ? 2 : 0), 19, 6, 8, 2, D);
-  rrect(c, 27 - (f ? 2 : 0), 19, 6, 8, 2, D);
-  ellipse(c, 21, 17, 12, 7, G);
-  circle(c, 15, 10.5, 2.5, D, 0);
-  circle(c, 21, 10, 2.5, D, 0);
-  circle(c, 27, 10.5, 2.5, D, 0);
+  const B = '#bbf7d0';
+  // curved, tapering tail
+  c.beginPath();
+  c.moveTo(14, 13);
+  c.quadraticCurveTo(4, 12, 1, 6);
+  c.quadraticCurveTo(5, 18, 14, 22);
+  c.closePath();
+  finish(c, G, 2);
+  // stubby legs with claws
+  for (const lx of [13 + (f ? 2 : 0), 27 - (f ? 2 : 0)]) {
+    rrect(c, lx, 18, 7, 9, 3, D, 2);
+    line(c, lx + 1, 26.5, lx + 7, 26.5, '#f8fafc', 1.2);
+  }
+  // body with a pale belly
+  ellipse(c, 21, 16, 12, 8, G);
+  c.save();
+  c.beginPath();
+  c.ellipse(21, 16, 12, 8, 0, 0, TAU);
+  c.clip();
+  c.fillStyle = B;
+  c.fillRect(8, 19, 26, 6);
+  c.fillStyle = 'rgba(255,255,255,0.3)';
+  c.beginPath();
+  c.ellipse(17, 11, 6, 2.5, -0.2, 0, TAU);
+  c.fill();
+  c.restore();
+  // back ridges
+  for (const x of [13, 18, 23, 28]) poly(c, [x - 2.5, 9.5, x, 5.5, x + 2.5, 9.5], D, 1.2);
+  // head and snout
   rrect(c, 26, 9, 20, 11, 5, G);
+  ellipse(c, 43, 10.5, 3, 2.2, G, 1.5);
+  circle(c, 44, 10, 0.9, OUT, 0);
+  // toothy grin
+  c.beginPath();
+  c.moveTo(30, 17);
+  c.quadraticCurveTo(37, 19.5, 45, 16);
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.5;
+  c.stroke();
   c.fillStyle = '#ffffff';
-  for (const x of [31, 35, 39, 43]) {
+  for (const x of [32, 36, 40]) {
     c.beginPath();
-    c.moveTo(x, 19);
-    c.lineTo(x + 2.5, 19);
-    c.lineTo(x + 1.2, 22.5);
+    c.moveTo(x, 17.5);
+    c.lineTo(x + 2.4, 17.8);
+    c.lineTo(x + 1.2, 20.5);
     c.closePath();
     c.fill();
   }
-  circle(c, 44, 12, 1.2, OUT, 0);
-  circle(c, 31, 8, 4, '#ffffff', 2);
-  circle(c, 32, 8.5, 2, armored ? '#ef4444' : '#111827', 0);
+  // big eye on top of the head
+  circle(c, 31, 8, 4.5, '#ffffff', 2);
+  circle(c, 32, 8.5, 2.2, armored ? '#ef4444' : '#111827', 0);
+  circle(c, 31, 7, 0.9, '#ffffff', 0);
   if (armored) {
     c.beginPath();
-    c.arc(31, 8, 6.5, Math.PI, TAU);
+    c.arc(31, 8, 7, Math.PI, TAU);
     c.closePath();
     finish(c, '#9ca3af', 2);
-    rrect(c, 10, 6, 20, 6, 3, '#cbd5e1', 2);
-    for (const x of [14, 20, 26]) circle(c, x, 9, 1.2, '#64748b', 0);
+    rrect(c, 26.5, 6.5, 9, 2.5, 1, '#475569', 0);
+    for (const [x, w] of [[10, 8], [18, 8], [26, 5]]) rrect(c, x, 7, w, 6, 2, '#cbd5e1', 1.8);
+    for (const x of [14, 22]) circle(c, x, 10, 1, '#64748b', 0);
   }
 }
 
 function drawPigeon(c: C, f: number): void {
-  poly(c, [3, 17, 11, 15, 11, 21, 2, 24], '#64748b', 2);
-  line(c, 17, 25, 16, 31, '#f97316', 2);
-  line(c, 22, 25, 23, 31, '#f97316', 2);
-  ellipse(c, 18, 19, 11, 8, '#94a3b8');
+  // tail fan
+  poly(c, [12, 17, 2, 14, 1, 20, 3, 25, 12, 22], '#64748b', 2);
+  line(c, 10, 19, 3, 19, '#475569', 1);
+  // legs
+  line(c, 18, 25, 17, 31, '#f97316', 2);
+  line(c, 23, 25, 24, 31, '#f97316', 2);
+  // plump teardrop body
+  c.beginPath();
+  c.moveTo(10, 19);
+  c.quadraticCurveTo(14, 9, 27, 11);
+  c.quadraticCurveTo(35, 15, 31, 23);
+  c.quadraticCurveTo(21, 30, 10, 19);
+  c.closePath();
+  finish(c, '#94a3b8', 2.5);
+  ellipse(c, 23, 22, 7, 3.5, '#cbd5e1', 0);
+  // shimmering neck
   c.globalAlpha = 0.85;
-  ellipse(c, 26, 15, 5, 5, '#10b981', 0);
+  ellipse(c, 28, 15, 4.5, 5.5, '#10b981', 0);
+  ellipse(c, 29, 18, 3.5, 3, '#a855f7', 0);
   c.globalAlpha = 1;
-  circle(c, 30, 11, 7, '#64748b');
-  poly(c, [36, 9, 42, 12, 36, 14], '#f97316', 1.5);
-  circle(c, 32, 9, 2.6, '#ef4444', 1);
-  circle(c, 32.5, 8.5, 0.8, '#ffffff', 0);
-  if (f === 0) {
-    poly(c, [11, 17, 25, 17, 14, 2], '#e2e8f0');
-    line(c, 14, 15, 15, 7, '#94a3b8', 1.5);
-  } else {
-    poly(c, [11, 18, 25, 18, 16, 31], '#e2e8f0');
-    line(c, 15, 20, 16, 27, '#94a3b8', 1.5);
-  }
+  // head with a robot visor
+  circle(c, 32, 10, 7, '#64748b');
+  rrect(c, 30, 6.5, 10, 5, 2, '#334155', 1.5);
+  circle(c, 37, 9, 1.6, '#ef4444', 0);
+  poly(c, [38.5, 10.5, 44, 12.5, 38.5, 14.5], '#f97316', 1.5);
+  // wing over the body
+  featherWing(c, 18, 16, f, '#e2e8f0', '#94a3b8');
 }
 
 // ---------------------------------------------------------------- bosses
@@ -396,53 +453,6 @@ function tilesWorld2(c: C): void {
 
 // ---------------------------------------------------------------- backgrounds
 
-function skyline(c: C, seed: number, color: string, win: string, minH: number, maxH: number, base: number, litChance: number): void {
-  const r = rng(seed);
-  let x = 0;
-  while (x < 940) {
-    const w = 60 + Math.floor(r() * 70);
-    const h = minH + r() * (maxH - minH);
-    const bw = Math.min(w, 960 - x);
-    c.fillStyle = color;
-    c.fillRect(x, base - h, bw, h + 60);
-    if (r() < 0.3) c.fillRect(x + bw / 2 - 3, base - h - 24, 6, 24);
-    for (let wy = base - h + 12; wy < base - 10; wy += 22) {
-      for (let wx = x + 10; wx < x + bw - 14; wx += 18) {
-        c.fillStyle = r() < litChance ? win : 'rgba(255,255,255,0.12)';
-        c.fillRect(wx, wy, 9, 12);
-      }
-    }
-    x += bw + 6 + Math.floor(r() * 18);
-  }
-}
-
-function schoolScene(c: C): void {
-  // trees
-  const tree = (x: number, s: number) => drawTree(c, x, 430, s, Math.round(x));
-  tree(80, 1.1);
-  tree(210, 0.9);
-  // school
-  rrect(c, 330, 250, 320, 190, 4, '#dc2626', 3);
-  poly(c, [320, 255, 490, 190, 660, 255], '#7f1d1d', 3);
-  rrect(c, 455, 150, 70, 110, 4, '#ef4444', 3);
-  poly(c, [445, 155, 490, 110, 535, 155], '#7f1d1d', 3);
-  circle(c, 490, 190, 20, '#f8fafc', 3);
-  line(c, 490, 190, 490, 178, OUT, 3);
-  line(c, 490, 190, 499, 194, OUT, 3);
-  for (let i = 0; i < 4; i++) {
-    rrect(c, 350 + i * 80, 280, 46, 40, 4, '#bfdbfe', 3);
-    rrect(c, 350 + i * 80, 345, 46, 40, 4, '#bfdbfe', 3);
-  }
-  rrect(c, 465, 370, 50, 70, 6, '#7c2d12', 3);
-  tree(760, 1.2);
-  tree(890, 0.85);
-  // fence
-  c.fillStyle = '#f8fafc';
-  for (let x = 0; x < 960; x += 24) c.fillRect(x, 400, 10, 40);
-  c.fillRect(0, 410, 960, 6);
-  c.fillRect(0, 428, 960, 6);
-}
-
 // ---------------------------------------------------------------- items
 
 function heartPath(c: C, x: number, y: number, s: number): void {
@@ -460,6 +470,7 @@ function heartPath(c: C, x: number, y: number, s: number): void {
 // ---------------------------------------------------------------- entry point
 
 export function generateArt(scene: Phaser.Scene): void {
+  generateSceneArt(scene);
   for (const kind of HERO_KINDS) {
     for (const f of [0, 1]) {
       tex(scene, `${kind}-${f}`, 48, 48, (c) => drawHero(c, kind, f));
@@ -493,26 +504,45 @@ export function generateArt(scene: Phaser.Scene): void {
   generateWorldArt(scene);
 
   tex(scene, 'sky1', 960, 540, (c) => gradientSky(c, '#38bdf8', '#e0f2fe'));
-  tex(scene, 'far1', 960, 540, (c) => {
-    clouds(c, 11);
-    skyline(c, 5, 'rgba(165,180,252,0.75)', 'rgba(224,231,255,0.9)', 140, 280, 470, 0.5);
-  });
-  tex(scene, 'near1', 960, 540, (c) => skyline(c, 9, '#6d72c3', '#fde68a', 80, 190, 450, 0.35));
   tex(scene, 'sky2', 960, 540, (c) => gradientSky(c, '#7dd3fc', '#fef9c3'));
-  tex(scene, 'far2', 960, 540, (c) => {
-    clouds(c, 21);
-    ellipse(c, 150, 470, 260, 120, '#86efac', 0);
-    ellipse(c, 560, 480, 320, 140, '#86efac', 0);
-    ellipse(c, 900, 470, 240, 120, '#86efac', 0);
-  });
-  tex(scene, 'near2', 960, 540, schoolScene);
 
   tex(scene, 'chain', 30, 26, (c) => {
-    for (let i = 0; i <= 9; i++) {
-      const t = i / 9;
-      goldLink(c, 4 + t * 22, 4 + Math.sin(t * Math.PI) * 13, i % 2 ? Math.PI / 2 : 0, 1.05);
+    // A chunky Cuban link chain necklace with a gold medallion.
+    const path = () => {
+      c.beginPath();
+      c.moveTo(4, 3);
+      c.bezierCurveTo(3, 22, 27, 22, 26, 3);
+    };
+    path();
+    c.strokeStyle = OUT;
+    c.lineWidth = 7.5;
+    c.stroke();
+    path();
+    c.strokeStyle = '#eab308';
+    c.lineWidth = 4.5;
+    c.stroke();
+    c.save();
+    c.translate(0, -1);
+    path();
+    c.strokeStyle = '#fef08a';
+    c.lineWidth = 1.3;
+    c.stroke();
+    c.restore();
+    // link marks across the chain
+    c.strokeStyle = '#a16207';
+    c.lineWidth = 1.2;
+    for (let t = 0.05; t < 0.97; t += 0.075) {
+      const u = 1 - t;
+      const x = u * u * u * 4 + 3 * u * u * t * 3 + 3 * u * t * t * 27 + t * t * t * 26;
+      const y = u * u * u * 3 + 3 * u * u * t * 22 + 3 * u * t * t * 22 + t * t * t * 3;
+      c.beginPath();
+      c.moveTo(x - 1.5, y - 1.8);
+      c.lineTo(x + 1.5, y + 1.8);
+      c.stroke();
     }
-    circle(c, 15, 21, 4, '#fde047', 1.5);
+    circle(c, 15, 20.5, 4.6, '#facc15', 2);
+    circle(c, 15, 20.5, 2.1, '#fde68a', 0);
+    circle(c, 13.9, 19.3, 0.9, '#ffffff', 0);
   });
   tex(scene, 'heart', 26, 24, (c) => {
     heartPath(c, 13, 4, 1.1);
@@ -552,23 +582,45 @@ export function generateArt(scene: Phaser.Scene): void {
   });
   tex(scene, 'spark', 10, 10, (c) => circle(c, 5, 5, 4, '#ffffff', 0));
   tex(scene, 'star', 16, 16, (c) => star(c, 8, 8, 7, 3, '#fde047'));
-  tex(scene, 'flag-off', 32, 64, (c) => {
-    rrect(c, 13, 4, 5, 58, 2, '#cbd5e1', 2);
-    poly(c, [18, 6, 31, 12, 18, 20], '#9ca3af', 2);
-    rrect(c, 7, 58, 17, 6, 2, '#64748b', 2);
-  });
-  tex(scene, 'flag-on', 32, 64, (c) => {
-    rrect(c, 13, 4, 5, 58, 2, '#cbd5e1', 2);
-    poly(c, [18, 6, 31, 12, 18, 20], '#22c55e', 2);
-    circle(c, 22, 13, 3, '#78350f', 0);
-    rrect(c, 7, 58, 17, 6, 2, '#64748b', 2);
-  });
+  const wavingFlag = (c: C, x0: number, y0: number, w: number, h: number, color: string) => {
+    c.beginPath();
+    c.moveTo(x0, y0);
+    c.quadraticCurveTo(x0 + w * 0.5, y0 - 4, x0 + w, y0 + 2);
+    c.quadraticCurveTo(x0 + w - 3, y0 + h / 2, x0 + w, y0 + h + 2);
+    c.quadraticCurveTo(x0 + w * 0.5, y0 + h - 3, x0, y0 + h);
+    c.closePath();
+    finish(c, color, 2);
+    c.fillStyle = 'rgba(255,255,255,0.25)';
+    c.fillRect(x0 + 2, y0 + 1, w * 0.35, h * 0.3);
+  };
+  const pole = (c: C, x: number, top: number, bottom: number, w: number) => {
+    rrect(c, x - w / 2, top, w, bottom - top, w / 2, '#e5e7eb', 2);
+    line(c, x - w / 2 + 1.5, top + 3, x - w / 2 + 1.5, bottom - 2, '#ffffff', 1.2);
+    circle(c, x, top - 1, w * 0.9, '#facc15', 2);
+  };
+  for (const on of [false, true]) {
+    tex(scene, on ? 'flag-on' : 'flag-off', 32, 64, (c) => {
+      pole(c, 15, 5, 60, 4);
+      wavingFlag(c, 17, 7, 13, 12, on ? '#22c55e' : '#94a3b8');
+      if (on) {
+        ellipse(c, 23.5, 14, 2.4, 2.6, '#d4a373', 1);
+        c.beginPath();
+        c.arc(23.5, 12.6, 3, Math.PI, TAU);
+        c.closePath();
+        finish(c, '#78350f', 1);
+      }
+      rrect(c, 7, 57, 17, 7, 3, '#78716c', 2);
+    });
+  }
   tex(scene, 'goal', 48, 96, (c) => {
-    rrect(c, 20, 8, 7, 84, 3, '#e5e7eb', 2.5);
-    circle(c, 23.5, 7, 5.5, '#facc15', 2);
-    rrect(c, 27, 12, 20, 28, 4, '#facc15', 2.5);
-    star(c, 37, 26, 8, 3.5, '#ffffff', 1.5);
-    rrect(c, 10, 88, 28, 8, 3, '#64748b', 2);
+    pole(c, 22, 9, 90, 6);
+    wavingFlag(c, 25, 12, 21, 26, '#facc15');
+    // checkered finish stripe and a star
+    c.fillStyle = 'rgba(30,41,59,0.85)';
+    for (let i = 0; i < 4; i++) c.fillRect(27 + i * 5, 32 + (i % 2) * 3, 3, 3);
+    star(c, 35.5, 22, 7, 3, '#ffffff', 1.5);
+    rrect(c, 9, 86, 28, 10, 3, '#78716c', 2);
+    rrect(c, 12, 82, 22, 6, 2, '#a8a29e', 2);
   });
   tex(scene, 'tramp', 64, 22, (c) => {
     line(c, 10, 10, 6, 21, '#334155', 4);

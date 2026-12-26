@@ -160,31 +160,48 @@ export function gradientSky(c: C, top: string, bottom: string): void {
   circle(c, 820, 90, 42, '#fde047', 0);
 }
 
+/** One soft cartoon cloud: merged puffs with a flat bottom and a little blue shading underneath. */
+export function cloud(c: C, x: number, y: number, s: number, alpha = 0.95): void {
+  const puffs: [number, number, number][] = [[-30, 4, 18], [-12, -8, 24], [12, -12, 26], [32, -2, 20], [46, 6, 14], [-42, 8, 12]];
+  const shape = () => {
+    c.beginPath();
+    for (const [dx, dy, r] of puffs) {
+      c.moveTo(x + (dx + r) * s, y + dy * s);
+      c.arc(x + dx * s, y + dy * s, r * s, 0, TAU);
+    }
+    c.rect(x - 46 * s, y, 96 * s, 16 * s);
+  };
+  c.save();
+  c.globalAlpha = alpha;
+  shape();
+  c.fillStyle = '#ffffff';
+  c.fill();
+  c.clip();
+  c.fillStyle = 'rgba(186,215,240,0.7)';
+  c.beginPath();
+  c.ellipse(x + 2 * s, y + 18 * s, 60 * s, 14 * s, 0, 0, TAU);
+  c.fill();
+  c.restore();
+}
+
 export function clouds(c: C, seed: number): void {
   const r = rng(seed);
-  c.fillStyle = 'rgba(255,255,255,0.9)';
-  for (let i = 0; i < 6; i++) {
-    const x = 60 + i * 150 + r() * 60;
-    const y = 50 + r() * 110;
-    for (let j = 0; j < 4; j++) {
-      c.beginPath();
-      c.ellipse(x + j * 22, y + (j % 2) * -8, 26, 16, 0, 0, TAU);
-      c.fill();
-    }
+  for (let i = 0; i < 5; i++) {
+    cloud(c, 90 + i * 190 + r() * 50, 60 + r() * 100, 0.7 + r() * 0.5);
   }
 }
 
 // ---------------------------------------------------------------- trees
 
-type Pt = { x: number; y: number };
+export type Pt = { x: number; y: number };
 
-function quad(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
+export function quad(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
   const u = 1 - t;
   return { x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x, y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y };
 }
 
 /** A filled ribbon along a quadratic curve whose half-width is width(t). Used for trunks and palm fronds. */
-function ribbonPath(c: C, p0: Pt, p1: Pt, p2: Pt, width: (t: number) => number, steps = 16): void {
+export function ribbonPath(c: C, p0: Pt, p1: Pt, p2: Pt, width: (t: number) => number, steps = 16): void {
   const left: Pt[] = [];
   const right: Pt[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -206,7 +223,7 @@ function ribbonPath(c: C, p0: Pt, p1: Pt, p2: Pt, width: (t: number) => number, 
   c.closePath();
 }
 
-function groundShadow(c: C, x: number, ground: number, rx: number, ry: number): void {
+export function groundShadow(c: C, x: number, ground: number, rx: number, ry: number): void {
   c.fillStyle = 'rgba(15,23,42,0.18)';
   c.beginPath();
   c.ellipse(x, ground, rx, ry, 0, 0, TAU);
@@ -349,3 +366,17 @@ export function drawPalm(c: C, x: number, ground: number, s: number, lean = 1): 
   for (const [dx, dy] of [[-6, 6], [5, 8], [0, 14]]) circle(c, crown.x + dx * s, crown.y + dy * s, 5.5 * s, '#78350f', 2);
   circle(c, crown.x - 7 * s, crown.y + 4 * s, 1.6 * s, 'rgba(255,255,255,0.4)', 0);
 }
+
+/** A feathered wing, up (f=0) or down (f=1), attached at the shoulder. */
+export function featherWing(c: C, sx: number, sy: number, f: number, color: string, vein: string, span = 1): void {
+  const dir = f === 0 ? -1 : 1;
+  const tips: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (f === 0 ? -1.9 : 1.9) + i * 0.32 * (f === 0 ? 1 : -1);
+    tips.push(sx + Math.cos(a) * (15 - i * 1.5) * span, sy + Math.sin(a) * (15 - i * 1.5) * span);
+  }
+  const pts = [sx - 2, sy, ...tips, sx + 10 * span, sy + dir * 3];
+  poly(c, pts, color, 2);
+  for (let i = 0; i < 4; i++) line(c, sx + 1, sy + dir, tips[i * 2] * 0.7 + sx * 0.3, tips[i * 2 + 1] * 0.7 + sy * 0.3, vein, 1);
+}
+

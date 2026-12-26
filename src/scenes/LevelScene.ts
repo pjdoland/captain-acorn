@@ -133,7 +133,8 @@ export class LevelScene extends Phaser.Scene {
   // ------------------------------------------------------------ setup
 
   private createBackground(): void {
-    const w = this.def.world;
+    // Inside the pyramid there is no sky: the tomb has its own walls, pillars and torches.
+    const w = this.def.indoor ? 'tomb' : this.def.world;
     this.add.image(0, 0, `sky${w}`).setOrigin(0).setScrollFactor(0).setDepth(-30);
     const layers: [string, number, number][] = [
       [`far${w}`, 0.15, -20],
@@ -143,7 +144,6 @@ export class LevelScene extends Phaser.Scene {
       const sprite = this.add.tileSprite(0, 0, GAME_W, GAME_H, key).setOrigin(0).setScrollFactor(0).setDepth(depth);
       this.bg.push({ sprite, factor });
     }
-    if (this.def.indoor) this.add.rectangle(0, 0, GAME_W, GAME_H, 0x1c1206, 0.6).setOrigin(0).setScrollFactor(0).setDepth(-5);
   }
 
   private createMap(rows: string[]): void {

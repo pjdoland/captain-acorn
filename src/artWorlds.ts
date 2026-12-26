@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, dirtTile, crackedTile, gradientSky, clouds, drawPalm } from './draw';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, dirtTile, crackedTile, gradientSky, clouds, drawPalm, featherWing } from './draw';
 
 /* Placeholder art for World 3 (Underwater Reef) and World 4 (Desert Pyramids). */
 
@@ -29,16 +29,47 @@ function drawCrab(c: C, f: number): void {
 }
 
 function drawFish(c: C, f: number): void {
-  poly(c, [4, 8, 14, 15, 4, 22], '#f97316', 2);
-  ellipse(c, 24, 15, 15, 10, '#fb923c');
-  rrect(c, 17, 6, 12, 18, 3, '#9ca3af', 0);
-  line(c, 18, 6, 18, 24, '#64748b', 1.5);
-  line(c, 28, 6, 28, 24, '#64748b', 1.5);
-  ellipse(c, 24, 15, 15, 10, 'rgba(0,0,0,0)', 2.5);
-  poly(c, [20, 6, 26, f ? 0 : 2, 30, 7], '#f97316', 1.5);
-  circle(c, 33, 12, 3.5, '#ffffff', 1.5);
-  circle(c, 34, 12, 1.8, '#ef4444', 0);
-  poly(c, [38, 16, 42, 18, 38, 20], '#ffffff', 1);
+  // forked tail
+  poly(c, [11, 15, 2, 6 + (f ? 1 : 0), 5, 15, 2, 24 - (f ? 1 : 0)], '#f97316', 2);
+  // dorsal fin
+  c.beginPath();
+  c.moveTo(16, 7);
+  c.quadraticCurveTo(22, f ? -1 : 1, 30, 6);
+  c.closePath();
+  finish(c, '#f97316', 2);
+  // body with clownfish stripes
+  ellipse(c, 24, 15, 15, 9.5, '#fb923c');
+  c.save();
+  c.beginPath();
+  c.ellipse(24, 15, 15, 9.5, 0, 0, TAU);
+  c.clip();
+  for (const x of [17, 28]) {
+    c.fillStyle = '#ffffff';
+    c.fillRect(x, 0, 5, 30);
+    c.fillStyle = OUT;
+    c.fillRect(x - 1, 0, 1.2, 30);
+    c.fillRect(x + 5, 0, 1.2, 30);
+  }
+  c.fillStyle = 'rgba(255,255,255,0.3)';
+  c.beginPath();
+  c.ellipse(22, 10, 8, 2.5, 0, 0, TAU);
+  c.fill();
+  c.restore();
+  ellipse(c, 24, 15, 15, 9.5, 'rgba(0,0,0,0)', 2.5);
+  // robot jaw plate with rivets
+  c.beginPath();
+  c.moveTo(34, 17);
+  c.lineTo(40, 15);
+  c.quadraticCurveTo(39, 22, 33, 22);
+  c.closePath();
+  finish(c, '#94a3b8', 1.8);
+  circle(c, 35.5, 19.5, 0.9, '#475569', 0);
+  // pectoral fin
+  ellipse(c, 22, 19, 5, 2.5, '#fdba74', 1.5, f ? 0.5 : 0.2);
+  // eye
+  circle(c, 33, 11, 3.8, '#ffffff', 1.5);
+  circle(c, 34, 11, 1.9, '#ef4444', 0);
+  circle(c, 33.3, 10.2, 0.7, '#ffffff', 0);
 }
 
 function drawJelly(c: C, f: number): void {
@@ -109,16 +140,32 @@ function drawScarab(c: C, f: number): void {
 }
 
 function drawVulture(c: C, f: number): void {
-  poly(c, [4, 18, 12, 15, 12, 23], '#57534e', 2);
-  ellipse(c, 20, 20, 12, 8, '#78716c');
-  if (f === 0) poly(c, [10, 18, 30, 18, 16, 2], '#d6d3d1');
-  else poly(c, [10, 20, 30, 20, 18, 34], '#d6d3d1');
-  line(c, 14, 16, 22, 10, '#a8a29e', 1.5);
-  rrect(c, 28, 10, 6, 10, 3, '#fda4af', 2);
-  circle(c, 35, 10, 6, '#fda4af');
-  poly(c, [40, 8, 47, 12, 40, 14], '#facc15', 1.5);
-  circle(c, 36, 8, 2.2, '#ef4444', 1);
-  rrect(c, 24, 13, 10, 4, 2, '#f8fafc', 1.5);
+  // tail
+  poly(c, [12, 18, 2, 16, 3, 22, 12, 23], '#44403c', 2);
+  // body
+  c.beginPath();
+  c.moveTo(10, 20);
+  c.quadraticCurveTo(14, 10, 28, 13);
+  c.quadraticCurveTo(34, 18, 30, 25);
+  c.quadraticCurveTo(20, 30, 10, 20);
+  c.closePath();
+  finish(c, '#57534e', 2.5);
+  ellipse(c, 22, 23, 6, 3, '#78716c', 0);
+  // white neck ruff with a robot collar
+  ellipse(c, 29, 14, 5, 4, '#f5f5f4', 2);
+  rrect(c, 27, 12, 8, 3, 1.5, '#94a3b8', 1.2);
+  // bald pink head and hooked beak
+  rrect(c, 31, 6, 5, 8, 2.5, '#fda4af', 1.8);
+  circle(c, 36, 7, 5.5, '#fda4af', 2);
+  c.beginPath();
+  c.moveTo(40, 5);
+  c.quadraticCurveTo(47, 6, 45, 11);
+  c.lineTo(41, 9);
+  c.closePath();
+  finish(c, '#facc15', 1.5);
+  circle(c, 37, 6, 1.8, '#ef4444', 0);
+  // big dark wing with fingered feathers
+  featherWing(c, 18, 16, f, '#78716c', '#a8a29e', 1.25);
 }
 
 // ---------------------------------------------------------------- bosses
@@ -356,51 +403,6 @@ function underwaterFar(c: C): void {
   }
 }
 
-function underwaterNear(c: C): void {
-  const r = rng(43);
-  // kelp
-  for (let x = 30; x < 960; x += 110 + Math.floor(r() * 50)) {
-    const h = 160 + r() * 160;
-    c.beginPath();
-    c.moveTo(x, 470);
-    for (let y = 0; y < h; y += 20) c.quadraticCurveTo(x + (y % 40 ? 14 : -14), 470 - y - 10, x, 470 - y - 20);
-    c.strokeStyle = '#15803d';
-    c.lineWidth = 9;
-    c.stroke();
-    c.strokeStyle = '#22c55e';
-    c.lineWidth = 5;
-    c.stroke();
-  }
-  // coral clusters
-  const coral = (x: number, color: string) => {
-    for (let i = 0; i < 4; i++) {
-      rrect(c, x + i * 12 - 18, 410 - (i % 2) * 30, 10, 70 + (i % 2) * 30, 5, color, 2);
-      circle(c, x + i * 12 - 13, 410 - (i % 2) * 30, 7, color, 2);
-    }
-  };
-  coral(200, '#fb7185');
-  coral(520, '#f97316');
-  coral(820, '#a855f7');
-  // anchor
-  line(c, 660, 340, 660, 440, '#334155', 6);
-  c.beginPath();
-  c.arc(660, 420, 26, 0.1 * Math.PI, 0.9 * Math.PI);
-  c.strokeStyle = '#334155';
-  c.lineWidth = 6;
-  c.stroke();
-  line(c, 640, 360, 680, 360, '#334155', 6);
-}
-
-function desertFar(c: C): void {
-  clouds(c, 61);
-  ellipse(c, 160, 500, 300, 110, '#fcd34d', 0);
-  ellipse(c, 640, 510, 380, 120, '#fcd34d', 0);
-  // distant pyramids
-  poly(c, [520, 420, 640, 250, 760, 420], '#f59e0b', 0);
-  poly(c, [640, 250, 760, 420, 700, 420], 'rgba(0,0,0,0.12)', 0);
-  poly(c, [700, 420, 790, 300, 880, 420], '#f59e0b', 0);
-}
-
 function desertNear(c: C): void {
   // big pyramid
   poly(c, [160, 440, 360, 170, 560, 440], '#d97706', 3);
@@ -453,9 +455,7 @@ export function generateWorldArt(scene: Phaser.Scene): void {
   tex(scene, 'tiles4', 160, 32, tilesWorld4);
   tex(scene, 'sky3', 960, 540, underwaterSky);
   tex(scene, 'far3', 960, 540, underwaterFar);
-  tex(scene, 'near3', 960, 540, underwaterNear);
   tex(scene, 'sky4', 960, 540, (c) => gradientSky(c, '#fb923c', '#fef3c7'));
-  tex(scene, 'far4', 960, 540, desertFar);
   tex(scene, 'near4', 960, 540, desertNear);
 
   tex(scene, 'orb', 20, 20, (c) => {
