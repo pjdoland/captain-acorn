@@ -27,8 +27,13 @@ export class HudScene extends Phaser.Scene {
   private bars!: Phaser.GameObjects.Graphics;
   private bossName!: Phaser.GameObjects.Text;
   private touchUi!: Phaser.GameObjects.Container;
-  private powerButton!: Phaser.GameObjects.Arc;
+  /** The drawn touch buttons: each sinks, shrinks and darkens while its control is held. */
+  private buttons!: Record<TouchKey, { box: Phaser.GameObjects.Container; face: Phaser.GameObjects.Image }>;
+  private sneakRing!: Phaser.GameObjects.Arc;
   private powerIcon!: Phaser.GameObjects.Image;
+  private fuelIcon!: Phaser.GameObjects.Image;
+  private fuelWarn!: Phaser.GameObjects.Image;
+  private bossStars: Phaser.GameObjects.Image[] = [];
   /** Every finger currently down, and the control it is on (null when it's outside every zone). */
   private fingers = new Map<number, TouchKey | null>();
 
@@ -45,10 +50,16 @@ export class HudScene extends Phaser.Scene {
     this.icons = [];
     this.fingers = new Map();
     const lvl = this.level;
+    // A dark rounded plate behind the hearts, the chain count and the gem slot, like the hero-switch rings.
+    this.add.graphics()
+      .fillStyle(0x0f172a, 0.55).fillRoundedRect(6, 9, 282, 44, 22)
+      .lineStyle(3, 0xffffff, 0.7).strokeRoundedRect(6, 9, 282, 44, 22);
     for (let i = 0; i < lvl.diff.maxHearts; i++) this.hearts.push(this.add.image(HEART_X(i), HEART_Y, 'heart'));
     this.prevHearts = lvl.player?.hearts ?? lvl.diff.maxHearts;
     this.chainIcon = this.add.image(CHAIN_ICON.x, CHAIN_ICON.y, 'chain');
     this.chainText = this.add.text(160, 30, '0', textStyle(26)).setOrigin(0, 0.5);
+    // The empty gem slot shows as a faint outline, so the secret reads as something to find.
+    this.add.image(262, 30, 'gem-slot').setScale(0.75);
     this.gemIcon = this.add.image(262, 30, 'gem').setScale(0.75).setVisible(lvl.secretFound);
 
     HERO_KINDS.forEach((kind, i) => {
@@ -62,10 +73,15 @@ export class HudScene extends Phaser.Scene {
 
     this.bars = this.add.graphics();
     this.bossName = this.add.text(GAME_W / 2, 92, '', textStyle(20)).setOrigin(0.5).setVisible(false);
+    this.fuelIcon = this.add.image(GAME_W / 2 - 106, 71, 'fuel').setScale(0.6).setVisible(false);
+    this.fuelWarn = this.add.image(GAME_W / 2 + 108, 71, 'ui-warn').setScale(0.8).setVisible(false);
+    this.bossStars = [-1, 1].map((s) => this.add.image(GAME_W / 2 + s * 186, 115, 'star').setVisible(false));
 
-    const pause = this.add.circle(GAME_W - 36, 34, 24, 0x0f172a, 0.55).setStrokeStyle(3, 0xffffff, 0.7);
-    this.add.text(GAME_W - 36, 34, 'II', textStyle(22)).setOrigin(0.5);
-    pause.setInteractive({ useHandCursor: true }).on('pointerdown', () => (touch.pause = true));
+    // Pause: two rounded bars on a round cream button (the hit circle matches the drawn face).
+    const pause = this.add.image(GAME_W - 36, 37, 'ui-pause');
+    pause
+      .setInteractive({ hitArea: new Phaser.Geom.Circle(30, 30, 28), hitAreaCallback: Phaser.Geom.Circle.Contains, useHandCursor: true })
+      .on('pointerdown', () => (touch.pause = true));
 
     this.createTouchControls();
 
@@ -85,24 +101,23 @@ export class HudScene extends Phaser.Scene {
 
   private createTouchControls(): void {
     this.touchUi = this.add.container(0, 0).setVisible(false);
-    const circle = (x: number, y: number, r: number) => {
-      const c = this.add.circle(x, y, r, 0xffffff, 0.22).setStrokeStyle(4, 0xffffff, 0.6);
-      this.touchUi.add(c);
-      return c;
+    // Solid, thick-outlined buttons: blue to move, green to jump, orange for the hero's power.
+    const button = (x: number, y: number, key: string, icon: Phaser.GameObjects.Image) => {
+      const face = this.add.image(0, 3, key).setAlpha(0.92);
+      const box = this.add.container(x, y, [face, icon]);
+      this.touchUi.add(box);
+      return { box, face };
     };
-    circle(80, 462, 50);
-    circle(196, 462, 50);
-    const arrow = this.add.graphics();
-    arrow.fillStyle(0xffffff, 0.9);
-    arrow.fillTriangle(62, 462, 94, 442, 94, 482);
-    arrow.fillTriangle(214, 462, 182, 442, 182, 482);
-    this.touchUi.add(arrow);
-    circle(876, 446, 56);
-    this.touchUi.add(this.add.image(876, 438, 'icon-up').setScale(1.3));
-    this.touchUi.add(this.add.text(876, 474, 'JUMP', textStyle(14)).setOrigin(0.5));
-    this.powerButton = circle(758, 474, 44);
-    this.powerIcon = this.add.image(758, 474, 'acorn-0').setScale(1.1);
-    this.touchUi.add(this.powerIcon);
+    const arrow = (angle: number) => this.add.image(0, 0, 'icon-up').setScale(1.5).setAngle(angle);
+    this.powerIcon = this.add.image(0, 0, 'acorn-0').setScale(1.1);
+    this.buttons = {
+      left: button(80, 462, 'tbtn-move', arrow(-90)),
+      right: button(196, 462, 'tbtn-move', arrow(90)),
+      jump: button(876, 446, 'tbtn-jump', arrow(0).setScale(1.7)),
+      power: button(758, 474, 'tbtn-power', this.powerIcon),
+    };
+    this.sneakRing = this.add.circle(758, 474, 50).setStrokeStyle(6, 0xc084fc, 1).setFillStyle().setVisible(false);
+    this.touchUi.add(this.sneakRing);
 
     this.input.addPointer(3);
     if (this.sys.game.device.input.touch) this.touchUi.setVisible(true);
@@ -230,25 +245,50 @@ export class HudScene extends Phaser.Scene {
     }
     this.powerIcon.setTexture(`${p.kind}-0`).setAlpha(p.sneaking ? 0.6 : 1);
     // While Cat sneaks, the power button wears a glowing purple ring.
-    if (p.sneaking) this.powerButton.setStrokeStyle(6, 0xc084fc, 0.6 + 0.4 * Math.abs(Math.sin(time / 200)));
-    else this.powerButton.setStrokeStyle(4, 0xffffff, 0.6);
+    this.sneakRing.setVisible(p.sneaking).setAlpha(0.6 + 0.4 * Math.abs(Math.sin(time / 200)));
+    const held: Record<TouchKey, boolean> = { left: touch.left, right: touch.right, jump: touch.jump, power: touch.power };
+    for (const k of Object.keys(this.buttons) as TouchKey[]) {
+      const { box, face } = this.buttons[k];
+      box.setScale(held[k] ? 0.9 : 1);
+      face.setY(held[k] ? 6 : 3);
+      if (held[k]) face.setTint(0xa3a3a3);
+      else face.clearTint();
+    }
 
     const g = this.bars;
     g.clear();
-    if (p.kind === 'acorn' && !p.underwater) {
+    const fuelShown = p.kind === 'acorn' && !p.underwater;
+    const low = fuelShown && p.fuel <= 25;
+    // Low fuel: the bar blinks and a warning sign flashes, not just a color change.
+    const blink = Math.sin(time / 90) > 0;
+    this.fuelIcon.setVisible(fuelShown);
+    this.fuelWarn.setVisible(low && blink);
+    if (fuelShown) {
       const x = GAME_W / 2 - 90;
-      g.fillStyle(0x0f172a, 0.6).fillRoundedRect(x, 66, 180, 10, 5);
-      g.fillStyle(p.fuel > 25 ? 0xf97316 : 0xef4444, 1).fillRoundedRect(x, 66, Math.max(6, 1.8 * p.fuel), 10, 5);
+      g.fillStyle(0x0f172a, 0.6).fillRoundedRect(x - 2, 64, 184, 14, 7);
+      g.fillStyle(low ? 0xef4444 : 0xf97316, low && !blink ? 0.35 : 1).fillRoundedRect(x, 66, Math.max(6, 1.8 * p.fuel), 10, 5);
+      g.fillStyle(0xffffff, 0.35).fillRect(x + 4, 67, Math.max(0, 1.8 * p.fuel - 8), 2);
     }
     const boss = lvl.boss;
+    const hurtable = !!boss && !boss.dead && boss.vulnerable;
     if (boss && !boss.dead) {
       this.bossName.setVisible(true).setText(boss.bossName);
       const w = 320;
       const x = GAME_W / 2 - w / 2;
+      const fill = (w * boss.hp) / boss.maxHp;
       g.fillStyle(0x0f172a, 0.7).fillRoundedRect(x - 4, 104, w + 8, 22, 10);
-      g.fillStyle(boss.vulnerable ? 0xfacc15 : 0xef4444, 1).fillRoundedRect(x, 108, (w * boss.hp) / boss.maxHp, 14, 7);
+      g.fillStyle(hurtable ? 0xfacc15 : 0xef4444, 1).fillRoundedRect(x, 108, fill, 14, 7);
+      if (hurtable) {
+        // The boss can be hurt now: a shine sweeps along the bar and stars pulse at both ends.
+        const sx = x - 24 + ((time * 0.45) % (fill + 48));
+        const a = Math.max(x, sx);
+        const b = Math.min(x + fill, sx + 18);
+        if (b > a) g.fillStyle(0xffffff, 0.7).fillRect(a, 109, b - a, 12);
+      }
     } else {
       this.bossName.setVisible(false);
     }
+    const pulse = 1.3 + 0.35 * Math.sin(time / 110);
+    for (const st of this.bossStars) st.setVisible(hurtable).setScale(pulse).setAngle((time / 6) % 360);
   }
 }

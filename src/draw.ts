@@ -6,15 +6,30 @@ export type C = CanvasRenderingContext2D;
 export const OUT = '#1e293b';
 export const TAU = Math.PI * 2;
 
-export function tex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: C) => void): void {
+/**
+ * Draws a canvas texture once. `scale` draws it on a bigger canvas (w * scale by h * scale) with the same
+ * drawing code, for sprites that are shown enlarged on menus. Show such a texture with baseScale(), which
+ * gives the display scale that makes it the logical w by h size.
+ */
+export function tex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: C) => void, scale = 1): void {
   if (scene.textures.exists(key)) return;
-  const t = scene.textures.createCanvas(key, w, h);
+  const s = scale > 0 ? scale : 1;
+  const t = scene.textures.createCanvas(key, Math.round(w * s), Math.round(h * s));
   if (!t) return;
   const c = t.getContext();
   c.lineJoin = 'round';
   c.lineCap = 'round';
+  if (s !== 1) c.scale(s, s);
   draw(c);
   t.refresh();
+  if (s !== 1) (t.customData as { hiScale?: number }).hiScale = s;
+}
+
+/** The display scale that shows a texture made with tex(..., scale) at its logical size (1 for normal textures). */
+export function baseScale(scene: Phaser.Scene, key: string): number {
+  if (!scene.textures.exists(key)) return 1;
+  const s = (scene.textures.get(key).customData as { hiScale?: number }).hiScale;
+  return typeof s === 'number' && s > 0 ? 1 / s : 1;
 }
 
 export function finish(c: C, fill: string, lw: number): void {

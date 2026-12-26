@@ -3,13 +3,17 @@ import { duckMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { makeButton } from '../ui';
 import { isMuted, toggleMute } from '../audio';
+import { irisClose } from './WipeScene';
 
 export class PauseScene extends Phaser.Scene {
   constructor() {
     super('Pause');
   }
 
+  private leaving = false;
+
   create(): void {
+    this.leaving = false;
     duckMusic(true);
     this.add.rectangle(0, 0, GAME_W, GAME_H, 0x0f172a, 0.6).setOrigin(0).setInteractive();
     this.add.text(GAME_W / 2, 120, 'Paused', textStyle(64, '#fde047')).setOrigin(0.5);
@@ -32,14 +36,23 @@ export class PauseScene extends Phaser.Scene {
   }
 
   private resume(): void {
+    if (this.leaving) return;
     duckMusic(false);
     this.scene.resume('Level');
     this.scene.stop();
   }
 
   private toMap(): void {
-    duckMusic(false);
-    this.scene.stop('Level');
-    this.scene.start('Map');
+    if (this.leaving) return;
+    // The iris closes over the paused level, then the map opens.
+    const closed = irisClose(this, { x: GAME_W / 2, y: 330 }, () => {
+      duckMusic(false);
+      this.scene.stop('Level');
+      this.scene.start('Map');
+    });
+    if (closed) {
+      this.leaving = true;
+      this.input.enabled = false;
+    }
   }
 }
