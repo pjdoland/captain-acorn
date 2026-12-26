@@ -45,7 +45,8 @@ export class LevelScene extends Phaser.Scene {
   private flames!: Emitter;
 
   private acorns!: Phaser.Physics.Arcade.Group;
-  private eggs!: Phaser.Physics.Arcade.Group;
+  /** Boss projectiles: they hurt the hero and break on walls. */
+  private hazards!: Phaser.Physics.Arcade.Group;
   private pickups!: Phaser.Physics.Arcade.Group;
   private burst!: Phaser.Physics.Arcade.Group;
   private checkpoints!: Phaser.Physics.Arcade.StaticGroup;
@@ -90,7 +91,7 @@ export class LevelScene extends Phaser.Scene {
 
     this.enemies = this.physics.add.group();
     this.acorns = this.physics.add.group({ allowGravity: false });
-    this.eggs = this.physics.add.group();
+    this.hazards = this.physics.add.group({ allowGravity: false });
     this.pickups = this.physics.add.group({ allowGravity: false, immovable: true });
     this.burst = this.physics.add.group({ bounceY: 0.45, collideWorldBounds: true });
     this.checkpoints = this.physics.add.staticGroup();
@@ -325,10 +326,10 @@ export class LevelScene extends Phaser.Scene {
     this.physics.add.overlap(p, this.burst, (_p, item) => this.onPickup(item as Sprite));
     this.physics.add.overlap(p, this.checkpoints, (_p, cp) => this.onCheckpoint(cp as Phaser.GameObjects.Zone));
     this.physics.add.overlap(p, this.lasers, (_p, z) => this.onLaser(z as Phaser.GameObjects.Zone));
-    this.physics.add.collider(this.eggs, this.layer, (egg) => this.breakEgg(egg as Sprite));
-    this.physics.add.overlap(p, this.eggs, (_p, egg) => {
-      p.hurt((egg as Sprite).x);
-      this.breakEgg(egg as Sprite);
+    this.physics.add.collider(this.hazards, this.layer, (h) => this.popHazard(h as Sprite));
+    this.physics.add.overlap(p, this.hazards, (_p, h) => {
+      p.hurt((h as Sprite).x);
+      this.popHazard(h as Sprite);
     });
     if (this.boss) {
       const boss = this.boss;
@@ -536,25 +537,23 @@ export class LevelScene extends Phaser.Scene {
     }
   }
 
-  throwEgg(x: number, y: number, targetX: number): void {
-    const e = this.eggs.create(x, y, 'egg') as Sprite;
-    e.setVelocity(Phaser.Math.Clamp((targetX - x) * 0.9, -320, 320), -420);
-    e.setAngularVelocity(300).setDepth(7);
-  }
-
-  private breakEgg(e: Sprite): void {
-    if (!e.active) return;
-    this.puffs.explode(6, e.x, e.y);
-    e.destroy();
-  }
-
-  /** Laser orb from the Robo Sphinx's eyes, aimed at a point. Shares the egg group (hurts, breaks on walls). */
-  fireOrb(x: number, y: number, tx: number, ty: number): void {
-    const o = this.eggs.create(x, y, 'orb') as Sprite;
+  /**
+   * A boss projectile (feather, tooth or laser orb) flying straight at a point. It hurts the hero on
+   * touch and breaks on walls. The texture should point right; it is rotated to face where it flies.
+   */
+  fireProjectile(key: string, x: number, y: number, tx: number, ty: number, speed: number): void {
+    const o = this.hazards.create(x, y, key) as Sprite;
     (o.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
     const a = Phaser.Math.Angle.Between(x, y, tx, ty);
-    o.setVelocity(Math.cos(a) * 230, Math.sin(a) * 230).setDepth(7);
-    sfx.zap();
+    o.setVelocity(Math.cos(a) * speed, Math.sin(a) * speed).setRotation(a).setDepth(7);
+    // Safety net in case one flies off without hitting anything.
+    this.time.delayedCall(4000, () => o.active && o.destroy());
+  }
+
+  private popHazard(h: Sprite): void {
+    if (!h.active) return;
+    this.puffs.explode(6, h.x, h.y);
+    h.destroy();
   }
 
   /** Bosses call helpers: two minions drop in from the arena's top corners. */

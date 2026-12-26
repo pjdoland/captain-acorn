@@ -41,7 +41,7 @@ The Crocodile wants every golden chain in town for himself. With his helper, the
 1. **Rooftop Run**: learn to run, jump, and collect chains.
 2. **Pigeon Alley**: robot pigeons, introduce Acorn's acorn shots.
 3. **Water Tower Climb**: vertical level, jetpack practice, Dog digging intro.
-4. **Boss: Robot Turkey** on the tallest skyscraper. Turkey gobbles, charges, and flaps up high. Hit it with acorns when it gets tired.
+4. **Boss: Robot Turkey** on the tallest skyscraper. Turkey gobbles, charges, and flaps up high. It shoots its tail feathers at you (one at a time while strutting, three when it lands), and they grow back. Hit it with acorns when it gets tired.
 
 ### World 2: School Playground
 1. **Recess Rush**: slides, swings as bouncy platforms, sandbox for Dog to dig.
@@ -56,7 +56,7 @@ Enemies: robo crabs, jellyfish, robo fish.
 1. **Bubble Bay**: learn to swim; first cracked-rock wall.
 2. **Jellyfish Jungle**: jellyfish, sand wall, electric barrier.
 3. **Sunken Ship**: all three heroes.
-4. **Boss: Robo Shark**. Cruises, charges, and sinks to the sea floor dizzy after a bonk. Calls robo fish.
+4. **Boss: Robo Shark**. Cruises, shoots its teeth at you (they grow back), charges, and sinks to the sea floor dizzy after a bonk. Calls robo fish.
 
 ### World 4: Desert Pyramids
 Enemies: mummies (the first stomp unwraps them), scarab beetles, robo vultures.

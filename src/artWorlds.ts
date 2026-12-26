@@ -123,7 +123,10 @@ function drawVulture(c: C, f: number): void {
 
 // ---------------------------------------------------------------- bosses
 
-function drawShark(c: C, mode: 'normal' | 'open' | 'tired'): void {
+/** The Robo Shark has this many teeth across its top jaw; it shoots them and they regrow. */
+export const SHARK_TEETH = 6;
+
+function drawShark(c: C, mode: 'normal' | 'open' | 'tired', teeth = SHARK_TEETH): void {
   const G = '#64748b';
   const L = '#cbd5e1';
   // tail
@@ -154,12 +157,16 @@ function drawShark(c: C, mode: 'normal' | 'open' | 'tired'): void {
   if (mode === 'open') {
     poly(c, [150, 54, 198, 46, 198, 74, 156, 70], '#7f1d1d', 2.5);
     c.fillStyle = '#ffffff';
-    for (let x = 158; x < 196; x += 8) {
+    // Top teeth (the ones it shoots); missing ones are gone from the front of the jaw.
+    for (let i = 0; i < teeth; i++) {
+      const x = 156 + i * 7;
       c.beginPath();
       c.moveTo(x, 52);
-      c.lineTo(x + 4, 60);
-      c.lineTo(x + 8, 51);
+      c.lineTo(x + 3.5, 60);
+      c.lineTo(x + 7, 51);
       c.fill();
+    }
+    for (let x = 158; x < 196; x += 8) {
       c.beginPath();
       c.moveTo(x, 71);
       c.lineTo(x + 4, 63);
@@ -169,11 +176,12 @@ function drawShark(c: C, mode: 'normal' | 'open' | 'tired'): void {
   } else {
     line(c, 158, 62, 194, 58, OUT, 2.5);
     c.fillStyle = '#ffffff';
-    for (let x = 162; x < 192; x += 7) {
+    for (let i = 0; i < teeth; i++) {
+      const x = 160 + i * 5.5;
       c.beginPath();
       c.moveTo(x, 61);
-      c.lineTo(x + 3, 66);
-      c.lineTo(x + 6, 60);
+      c.lineTo(x + 2.5, 66);
+      c.lineTo(x + 5, 60);
       c.fill();
     }
   }
@@ -441,8 +449,16 @@ export function generateWorldArt(scene: Phaser.Scene): void {
     tex(scene, `vulture-${f}`, 48, 36, (c) => drawVulture(c, f));
   }
   tex(scene, 'shark', 200, 100, (c) => drawShark(c, 'normal'));
-  tex(scene, 'shark-open', 200, 100, (c) => drawShark(c, 'open'));
-  tex(scene, 'shark-tired', 200, 100, (c) => drawShark(c, 'tired'));
+  for (let n = 0; n <= SHARK_TEETH; n++) {
+    for (const mode of ['normal', 'open', 'tired'] as const) {
+      tex(scene, `shark-${mode}-${n}`, 200, 100, (c) => drawShark(c, mode, n));
+    }
+  }
+  tex(scene, 'tooth', 16, 12, (c) => {
+    // Points right; the projectile is rotated to its direction of travel.
+    poly(c, [1, 1, 15, 6, 1, 11], '#ffffff', 2);
+    line(c, 3, 4, 9, 6, '#cbd5e1', 1.5);
+  });
   tex(scene, 'sphinx', 190, 140, (c) => drawSphinx(c, 'normal'));
   tex(scene, 'sphinx-glow', 190, 140, (c) => drawSphinx(c, 'glow'));
   tex(scene, 'sphinx-tired', 190, 140, (c) => drawSphinx(c, 'tired'));

@@ -1,6 +1,12 @@
 import Phaser from 'phaser';
 import type { LevelScene } from '../scenes/LevelScene';
 import { sfx } from '../audio';
+import { TURKEY_FEATHERS, FEATHER_COLORS } from '../art';
+import { SHARK_TEETH } from '../artWorlds';
+
+/** How long a shot feather or tooth takes to grow back (one at a time). */
+const FEATHER_REGROW_MS = 1200;
+const TOOTH_REGROW_MS = 1500;
 
 /** The most damage a boss takes in one "tired" window, so fights last a few rounds. */
 const MAX_DAMAGE_PER_REST = 4;
@@ -112,18 +118,45 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
 export class RobotTurkey extends Boss {
   readonly bossName = 'Robot Turkey';
   private flaps = 0;
-  private nextEgg = 0;
+  /** Tail feathers left to shoot. They regrow one at a time. */
+  private feathers = TURKEY_FEATHERS;
+  private nextShot = 0;
+  private nextRegrow = 0;
 
   constructor(level: LevelScene, x: number, y: number) {
-    super(level, x, y, 'turkey');
+    super(level, x, y, `turkey-${TURKEY_FEATHERS}`);
     this.body.setSize(72, 96).setOffset(28, 32);
     this.hp = this.maxHp = 8;
     this.setMode('intro', 1400);
     sfx.gobble();
   }
 
+  /** Texture shows the current tail: missing feathers have been shot. */
+  private refresh(): void {
+    this.setTexture(`turkey${this.mode === 'tired' ? '-tired' : ''}-${this.feathers}`);
+  }
+
+  /** Shoot one tail feather in the given direction (radians). */
+  private shootFeather(time: number, angle: number): void {
+    if (this.feathers <= 0) return;
+    this.feathers--;
+    const fx = this.x - this.dir * 14;
+    const fy = this.y - 34;
+    const color = this.feathers % FEATHER_COLORS.length;
+    this.level.fireProjectile(`feather-${color}`, fx, fy, fx + Math.cos(angle) * 100, fy + Math.sin(angle) * 100, 260);
+    this.nextRegrow = time + FEATHER_REGROW_MS;
+    this.refresh();
+    sfx.feather();
+  }
+
+  private angleToPlayer(): number {
+    const p = this.level.player;
+    return Phaser.Math.Angle.Between(this.x - this.dir * 14, this.y - 34, p.x, p.y);
+  }
+
   protected onEnter(mode: string): void {
-    this.setTexture(mode === 'tired' ? 'turkey-tired' : 'turkey');
+    this.refresh();
+    if (mode === 'strut') this.nextShot = this.level.clock + 500;
     if (mode === 'windup') {
       this.faceplayer();
       sfx.gobble();
@@ -134,6 +167,12 @@ export class RobotTurkey extends Boss {
   protected think(time: number): void {
     const b = this.body;
     const p = this.level.player;
+    if (this.feathers < TURKEY_FEATHERS && time > this.nextRegrow) {
+      this.feathers++;
+      this.nextRegrow = time + FEATHER_REGROW_MS;
+      this.refresh();
+      this.level.sparks.explode(3, this.x - this.dir * 14, this.y - 50);
+    }
     switch (this.mode) {
       case 'intro':
         b.setVelocityX(0);
@@ -142,9 +181,9 @@ export class RobotTurkey extends Boss {
       case 'strut':
         this.faceplayer();
         b.setVelocityX(this.dir * 70);
-        if (time > this.nextEgg) {
-          this.level.throwEgg(this.x + this.dir * 40, this.y - 30, p.x);
-          this.nextEgg = time + 1000;
+        if (time > this.nextShot && this.feathers > 0) {
+          this.shootFeather(time, this.angleToPlayer());
+          this.nextShot = time + 900;
         }
         if (time > this.modeUntil) this.setMode('windup', 700);
         break;
@@ -172,6 +211,10 @@ export class RobotTurkey extends Boss {
             this.level.cameras.main.shake(150, 0.01);
             sfx.stomp();
             this.modeUntil = time + 450;
+            // Landing shakes loose a spread of three feathers.
+            this.faceplayer();
+            const a = this.angleToPlayer();
+            for (const spread of [-0.3, 0, 0.3]) this.shootFeather(time, a + spread);
           }
           if (time > this.modeUntil) {
             if (this.flaps > 0) {
@@ -270,9 +313,13 @@ export class RoboShark extends Boss {
   readonly bossName = 'Robo Shark';
   private cycle = 0;
   private readonly cruiseY: number;
+  /** Top teeth left to shoot. They regrow one at a time. */
+  private teeth = SHARK_TEETH;
+  private nextShot = 0;
+  private nextRegrow = 0;
 
   constructor(level: LevelScene, x: number, y: number) {
-    super(level, x, y, 'shark');
+    super(level, x, y, `shark-normal-${SHARK_TEETH}`);
     this.body.setSize(150, 50).setOffset(25, 26);
     this.body.setAllowGravity(false);
     // When dizzy it sinks gently (world gravity 1300 minus 1000).
@@ -283,8 +330,25 @@ export class RoboShark extends Boss {
     sfx.chomp();
   }
 
+  /** Texture shows the current teeth: missing ones have been shot. */
+  private refresh(): void {
+    const look = this.mode === 'aim' || this.mode === 'charge' ? 'open' : this.mode === 'tired' ? 'tired' : 'normal';
+    this.setTexture(`shark-${look}-${this.teeth}`);
+  }
+
+  private shootTooth(time: number): void {
+    if (this.teeth <= 0) return;
+    this.teeth--;
+    const p = this.level.player;
+    this.level.fireProjectile('tooth', this.x + this.dir * 80, this.y + 10, p.x, p.y, 300);
+    this.nextRegrow = time + TOOTH_REGROW_MS;
+    this.refresh();
+    sfx.chomp();
+  }
+
   protected onEnter(mode: string): void {
-    this.setTexture(mode === 'aim' || mode === 'charge' ? 'shark-open' : mode === 'tired' ? 'shark-tired' : 'shark');
+    this.refresh();
+    if (mode === 'cruise') this.nextShot = this.level.clock + 700;
     this.body.setAllowGravity(mode === 'tired');
     const p = this.level.player;
     if (mode === 'aim') {
@@ -302,6 +366,11 @@ export class RoboShark extends Boss {
   protected think(time: number): void {
     const b = this.body;
     const bob = Math.sin(time / 300) * 20;
+    if (this.teeth < SHARK_TEETH && time > this.nextRegrow) {
+      this.teeth++;
+      this.nextRegrow = time + TOOTH_REGROW_MS;
+      this.refresh();
+    }
     switch (this.mode) {
       case 'intro':
         b.setVelocity(0, bob);
@@ -311,6 +380,11 @@ export class RoboShark extends Boss {
         if (b.blocked.left) this.dir = 1;
         else if (b.blocked.right) this.dir = -1;
         b.setVelocity(this.dir * 120, (this.cruiseY - this.y) * 1.5 + bob);
+        // Only shoots when facing the hero, so teeth come out of its mouth toward them.
+        if (time > this.nextShot && this.teeth > 0 && Math.sign(this.level.player.x - this.x) === this.dir) {
+          this.shootTooth(time);
+          this.nextShot = time + 1100;
+        }
         if (time > this.modeUntil) this.setMode('aim', 700);
         break;
       case 'aim':
@@ -400,7 +474,8 @@ export class RoboSphinx extends Boss {
         b.setVelocityX(0);
         if (this.shots > 0 && time > this.nextShot) {
           this.faceplayer();
-          this.level.fireOrb(this.x + this.dir * 39, this.y - 32, p.x, p.y);
+          this.level.fireProjectile('orb', this.x + this.dir * 39, this.y - 32, p.x, p.y, 230);
+          sfx.zap();
           this.shots--;
           this.nextShot = time + 450;
         } else if (this.shots === 0 && time > this.nextShot) {

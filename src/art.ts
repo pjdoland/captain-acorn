@@ -208,9 +208,17 @@ function drawPigeon(c: C, f: number): void {
 
 // ---------------------------------------------------------------- bosses
 
-function drawTurkey(c: C, tired: boolean): void {
-  const cols = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
-  for (let i = 0; i < 9; i++) {
+/** The Robot Turkey's tail holds this many feathers; it shoots them and they regrow. */
+export const TURKEY_FEATHERS = 9;
+/** Feathers are shot from the outside of the fan inward, so the tail stays symmetric. */
+const FEATHER_SHOT_ORDER = [0, 8, 1, 7, 2, 6, 3, 5, 4];
+export const FEATHER_COLORS = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+
+function drawTurkey(c: C, tired: boolean, feathers = TURKEY_FEATHERS): void {
+  const cols = FEATHER_COLORS;
+  const gone = new Set(FEATHER_SHOT_ORDER.slice(0, TURKEY_FEATHERS - feathers));
+  for (let i = 0; i < TURKEY_FEATHERS; i++) {
+    if (gone.has(i)) continue;
     const a = (-175 + i * 18) * (Math.PI / 180);
     ellipse(c, 50 + Math.cos(a) * 34, 74 + Math.sin(a) * 34, 26, 8, cols[i % cols.length], 2.5, a);
     circle(c, 50 + Math.cos(a) * 54, 74 + Math.sin(a) * 54, 3, '#e5e7eb', 1.5);
@@ -469,7 +477,18 @@ export function generateArt(scene: Phaser.Scene): void {
     tex(scene, `pigeon-${f}`, 44, 34, (c) => drawPigeon(c, f));
   }
   tex(scene, 'turkey', 128, 128, (c) => drawTurkey(c, false));
-  tex(scene, 'turkey-tired', 128, 128, (c) => drawTurkey(c, true));
+  for (let n = 0; n <= TURKEY_FEATHERS; n++) {
+    tex(scene, `turkey-${n}`, 128, 128, (c) => drawTurkey(c, false, n));
+    tex(scene, `turkey-tired-${n}`, 128, 128, (c) => drawTurkey(c, true, n));
+  }
+  FEATHER_COLORS.forEach((color, i) =>
+    tex(scene, `feather-${i}`, 32, 12, (c) => {
+      // Points right; the projectile is rotated to its direction of travel.
+      ellipse(c, 15, 6, 13, 4.5, color, 2);
+      line(c, 2, 6, 30, 6, '#e5e7eb', 2);
+      circle(c, 29, 6, 2.5, '#94a3b8', 1);
+    }),
+  );
   tex(scene, 'bigcroc', 200, 110, (c) => drawBigCroc(c, 'normal'));
   tex(scene, 'bigcroc-open', 200, 110, (c) => drawBigCroc(c, 'open'));
   tex(scene, 'bigcroc-tired', 200, 110, (c) => drawBigCroc(c, 'tired'));
@@ -528,11 +547,6 @@ export function generateArt(scene: Phaser.Scene): void {
     c.closePath();
     finish(c, '#78350f', 1.5);
     line(c, 8, 1.5, 9, 0, '#78350f', 2);
-  });
-  tex(scene, 'egg', 18, 22, (c) => {
-    ellipse(c, 9, 12, 7, 9, '#f1f5f9', 2);
-    rrect(c, 2, 10, 14, 4, 1, '#94a3b8', 1);
-    circle(c, 9, 6, 1.2, '#ef4444', 0);
   });
   tex(scene, 'puff', 16, 16, (c) => {
     const g = c.createRadialGradient(8, 8, 0, 8, 8, 8);

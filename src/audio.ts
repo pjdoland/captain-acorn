@@ -109,6 +109,10 @@ export const sfx = {
     noise(1.0, 0.45, 450);
     tone(90, 30, 0.9, 'sine', 0.3);
   },
+  feather: () => {
+    noise(0.18, 0.18, 3000);
+    tone(900, 500, 0.12, 'triangle', 0.06);
+  },
   swim: () => tone(380, 900, 0.1, 'sine', 0.12),
   crack: () => {
     noise(0.25, 0.35, 1200);
