@@ -882,6 +882,7 @@ export class LevelScene extends Phaser.Scene {
 
   onBossDefeated(x: number, y: number): void {
     for (const e of [...this.enemies.getChildren()]) (e as Enemy).die();
+    this.player.cheer(1500);
     // The boss song stops, and a short cheerful version of the world's theme plays instead.
     stopMusic(0.4);
     this.time.delayedCall(1000, () => playMusic(`win-${this.def.world}`));
@@ -921,6 +922,9 @@ export class LevelScene extends Phaser.Scene {
     p.setVelocity(0, 0);
     p.setPosition(safe.x, this.worldH - 10);
     const bubble = this.add.image(p.x, p.y, 'rescue-bubble').setDepth(11).setScale(0.8);
+    // Saved! The hero cheers inside the bubble on the way up.
+    p.anims.stop();
+    p.setTexture(`${p.skin}-cheer`);
     sfx.rescue();
     this.tweens.add({
       targets: [p, bubble],
@@ -942,8 +946,8 @@ export class LevelScene extends Phaser.Scene {
     p.frozen = true;
     p.setVisible(false);
     p.body.setEnable(false);
-    this.puffs.explode(20, p.x, p.y);
     sfx.oops();
+    this.dizzyKnockout(p.x, p.y, p.flipX ? -1 : 1);
     this.time.delayedCall(800, () => {
       p.hearts = p.maxHearts;
       // Hard: back to the start of the level, and the checkpoints have to be reached again.
@@ -958,9 +962,74 @@ export class LevelScene extends Phaser.Scene {
     });
   }
 
+  /** Out of hearts: the hero spins down in the hurt pose with three stars circling the head (700 ms). */
+  private dizzyKnockout(x: number, y: number, facing: number): void {
+    const ko = this.add.image(x, y, `${this.player.skin}-hurt`).setDepth(11).setFlipX(facing < 0);
+    const stars = [0, 1, 2].map(() => this.add.image(x, y, 'star').setDepth(12).setScale(0.7));
+    const spin = { t: 0 };
+    this.tweens.add({
+      targets: spin,
+      t: 1,
+      duration: 700,
+      onUpdate: () => {
+        const t = spin.t;
+        // a little hop up, then a drop, turning round and round
+        const dy = t < 0.25 ? -Math.sin((t / 0.25) * Math.PI * 0.5) * 22 : -22 + ((t - 0.25) / 0.75) ** 2 * 70;
+        ko.setPosition(x, y + dy).setAngle(-facing * t * 540);
+        ko.setAlpha(t > 0.8 ? (1 - t) / 0.2 : 1);
+        stars.forEach((s, i) => {
+          const a = t * Math.PI * 6 + (i * Math.PI * 2) / 3;
+          s.setPosition(ko.x + Math.cos(a) * 15, ko.y - 22 + Math.sin(a) * 5)
+            .setDepth(Math.sin(a) > 0 ? 12 : 10)
+            .setAlpha(ko.alpha)
+            .setAngle(t * 720);
+        });
+      },
+      onComplete: () => {
+        this.puffs.explode(8, ko.x, ko.y);
+        ko.destroy();
+        stars.forEach((s) => s.destroy());
+      },
+    });
+  }
+
+  /** The hero drops in from above with a sparkle column, then lands with a big squash. */
   private respawnPlayer(): void {
-    this.player.revive(this.respawn.x, this.respawn.y);
-    this.puffs.explode(14, this.respawn.x, this.respawn.y);
+    const p = this.player;
+    const { x, y } = this.respawn;
+    const DROP = 150;
+    p.frozen = true;
+    p.body.setEnable(false);
+    p.setVelocity(0, 0);
+    p.setAngle(0);
+    p.setVisible(true);
+    p.setLookAlpha(1);
+    p.anims.stop();
+    p.setTexture(`${p.skin}-fall`);
+    p.setPosition(x, y - DROP);
+    for (let i = 0; i < 6; i++) {
+      const tw = this.add.image(x + Phaser.Math.Between(-6, 6), y - DROP + (i * DROP) / 5, 'twinkle').setDepth(11).setScale(0);
+      this.tweens.add({
+        targets: tw,
+        scale: { from: 0, to: 1.1 },
+        alpha: { from: 1, to: 0 },
+        angle: 90,
+        delay: i * 50,
+        duration: 420,
+        onComplete: () => tw.destroy(),
+      });
+    }
+    this.tweens.add({
+      targets: p,
+      y,
+      duration: 360,
+      ease: 'Quad.easeIn',
+      onComplete: () => {
+        p.revive(x, y);
+        p.dropLanded();
+        this.sparks.explode(10, x, y + 20);
+      },
+    });
   }
 
   private completeLevel(): void {
@@ -977,6 +1046,8 @@ export class LevelScene extends Phaser.Scene {
     sfx.win();
     this.result = recordLevel(this.levelIndex, this.def.id, this.chainsGot, this.secretFound);
     this.sparks.explode(40, p.x, p.y);
+    p.anims.stop();
+    p.setTexture(`${p.skin}-cheer`);
     this.tweens.add({ targets: p, y: p.y - 30, duration: 220, yoyo: true, repeat: 3, ease: 'Quad.easeOut', onRepeat: () => p.setFlipX(!p.flipX) });
     this.time.delayedCall(900, () => this.showComplete());
   }

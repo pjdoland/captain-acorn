@@ -14,9 +14,19 @@ import { generateUiArt } from './artUi';
 
 const LOOK: Record<HeroKind, { armor: string; light: string; fur: string; furLight: string; visor: string }> = {
   acorn: { armor: '#3b82f6', light: '#93c5fd', fur: '#b5651d', furLight: '#e9b384', visor: '#67e8f9' },
-  dog: { armor: '#ef4444', light: '#fca5a5', fur: '#d6a565', furLight: '#f5deb3', visor: '#fde047' },
+  // Dog's suit leans orange, so he doesn't match the red robot crabs.
+  dog: { armor: '#f26b1d', light: '#fdba74', fur: '#d6a565', furLight: '#f5deb3', visor: '#fde047' },
   cat: { armor: '#a855f7', light: '#d8b4fe', fur: '#f59e0b', furLight: '#fde68a', visor: '#4ade80' },
 };
+
+/** Hero suit colors as numbers, for tints and particles. */
+export const HERO_COLOR: Record<HeroKind, number> = { acorn: 0x3b82f6, dog: 0xf26b1d, cat: 0xa855f7 };
+
+/** Hex color with an alpha, as an rgba() string. */
+function withAlpha(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
 
 function helmet(c: C, x: number, y: number, r: number, color: string): void {
   c.beginPath();
@@ -31,50 +41,284 @@ function helmet(c: C, x: number, y: number, r: number, color: string): void {
   c.stroke();
 }
 
-export type Pose = 'run' | 'jump' | 'fall' | 'hurt';
+/** Captain Acorn's helmet: a scaly acorn cap with a stem on top and a metal rim band. */
+function acornCap(c: C, x: number, y: number, r: number): void {
+  // stem
+  c.save();
+  c.translate(x + 1, y - r + 1);
+  c.rotate(0.3);
+  rrect(c, -1.8, -6, 3.6, 7, 1.6, '#6b3a12', 2);
+  c.restore();
+  const dome = () => {
+    c.beginPath();
+    c.arc(x, y, r, Math.PI * 1.0, Math.PI * 2.0);
+    c.closePath();
+  };
+  dome();
+  finish(c, '#b47c3e', 0);
+  // crosshatched scales, clipped to the cap
+  c.save();
+  dome();
+  c.clip();
+  c.fillStyle = 'rgba(60,30,8,0.25)';
+  c.fillRect(x - r, y - 4, r * 2, 4);
+  c.strokeStyle = 'rgba(91,52,19,0.85)';
+  c.lineWidth = 0.9;
+  for (let d = -r * 2; d < r * 2; d += 3.8) {
+    c.beginPath();
+    c.moveTo(x + d - r, y - r - 1);
+    c.lineTo(x + d + r, y + 1);
+    c.moveTo(x + d + r, y - r - 1);
+    c.lineTo(x + d - r, y + 1);
+    c.stroke();
+  }
+  // a light fleck on each scale
+  for (let row = 0; row < 4; row++) {
+    for (let col = -4; col <= 4; col++) {
+      circle(c, x + col * 3.8 + (row % 2 ? 1.9 : 0), y - 4.5 - row * 2.6, 0.75, '#e0b77a', 0);
+    }
+  }
+  c.restore();
+  dome();
+  c.lineWidth = 2.5;
+  c.strokeStyle = OUT;
+  c.stroke();
+  // shine
+  c.beginPath();
+  c.arc(x, y, r - 3, Math.PI * 1.2, Math.PI * 1.42);
+  c.strokeStyle = 'rgba(255,240,210,0.6)';
+  c.lineWidth = 2;
+  c.stroke();
+  // metal rim band with rivets
+  rrect(c, x - r - 1.5, y - 3.2, r * 2 + 3, 4.6, 2.2, '#cbd5e1', 2);
+  line(c, x - r + 1, y - 2.2, x + r - 1, y - 2.2, 'rgba(255,255,255,0.8)', 0.9);
+  for (const rx of [x - r + 2.5, x - r / 2, x + 1]) circle(c, rx, y - 0.9, 0.8, '#64748b', 0);
+}
 
-function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = 'run'): void {
+export type Pose = 'run' | 'jump' | 'fall' | 'hurt' | 'idle' | 'blink' | 'cheer' | 'fidget';
+
+type Face = 'focus' | 'wide' | 'ouch' | 'open' | 'shut' | 'happy';
+
+/** One cartoon eye behind the visor glass. */
+function eye(c: C, x: number, y: number, r: number, face: Face, lid: string): void {
+  if (face === 'shut') {
+    c.beginPath();
+    c.arc(x, y - 1.2, r * 0.85, Math.PI * 0.2, Math.PI * 0.8);
+    c.strokeStyle = OUT;
+    c.lineWidth = 1.6;
+    c.stroke();
+    return;
+  }
+  if (face === 'happy') {
+    c.beginPath();
+    c.arc(x, y + 1.6, r * 0.85, Math.PI * 1.15, Math.PI * 1.85);
+    c.strokeStyle = OUT;
+    c.lineWidth = 1.8;
+    c.stroke();
+    return;
+  }
+  if (face === 'ouch') return;
+  const wide = face === 'wide';
+  const er = wide ? r * 1.12 : r;
+  circle(c, x, y, er, '#ffffff', 1.2);
+  const pr = wide ? er * 0.38 : er * 0.55;
+  const px = x + (wide ? 0.2 : er * 0.3);
+  circle(c, px, y + 0.2, pr, '#1e1b4b', 0);
+  circle(c, px - pr * 0.35, y - pr * 0.4, pr * 0.42, '#ffffff', 0);
+  if (face === 'focus') {
+    // a determined lid across the top of the eye
+    c.save();
+    c.beginPath();
+    c.arc(x, y, er, 0, TAU);
+    c.clip();
+    c.beginPath();
+    c.moveTo(x - er - 1, y - er * 0.15);
+    c.lineTo(x + er + 1, y - er * 0.65);
+    c.lineTo(x + er + 1, y - er - 1);
+    c.lineTo(x - er - 1, y - er - 1);
+    c.closePath();
+    c.fillStyle = lid;
+    c.fill();
+    c.restore();
+    line(c, x - er + 0.3, y - er * 0.15, x + er - 0.3, y - er * 0.62, OUT, 1.2);
+  }
+}
+
+/** Squeezed-shut "ouch" eyes: > < */
+function ouchEyes(c: C, x1: number, x2: number, y: number): void {
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.6;
+  c.beginPath();
+  c.moveTo(x1 - 2, y - 2.2);
+  c.lineTo(x1 + 1.6, y);
+  c.lineTo(x1 - 2, y + 2.2);
+  c.moveTo(x2 + 2, y - 2.2);
+  c.lineTo(x2 - 1.6, y);
+  c.lineTo(x2 + 2, y + 2.2);
+  c.stroke();
+}
+
+/** Eyes behind a see-through visor strip. */
+function visorFace(c: C, vx: number, vy: number, L: (typeof LOOK)[HeroKind], face: Face, glass: boolean): void {
+  const ey = vy + 4.6;
+  if (face === 'ouch') ouchEyes(c, vx + 5, vx + 10.8, ey);
+  else {
+    eye(c, vx + 5, ey, 2.7, face, L.fur);
+    eye(c, vx + 10.8, ey, 3.1, face, L.fur);
+  }
+  if (!glass) return;
+  rrect(c, vx, vy, 15.5, 9.2, 4, withAlpha(L.visor, 0.45), 2);
+  line(c, vx + 13, vy + 1.8, vx + 11.6, vy + 4.2, 'rgba(255,255,255,0.85)', 1.2);
+  line(c, vx + 2.5, vy + 2, vx + 5, vy + 2, 'rgba(255,255,255,0.7)', 1.2);
+}
+
+/** A small smile on the muzzle: a buck tooth for Acorn, a tongue tip for Dog, a little w for Cat. */
+function mouth(c: C, kind: HeroKind, x: number, y: number, face: Face): void {
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.3;
+  if (face === 'happy') {
+    // big open cheer smile
+    c.beginPath();
+    c.moveTo(x - 3.2, y - 1.2);
+    c.quadraticCurveTo(x, y - 0.2, x + 3.2, y - 1.2);
+    c.quadraticCurveTo(x + 2.4, y + 4.2, x, y + 4.2);
+    c.quadraticCurveTo(x - 2.4, y + 4.2, x - 3.2, y - 1.2);
+    c.closePath();
+    finish(c, '#7f1d1d', 1.2);
+    ellipse(c, x + 0.4, y + 3, 1.6, 1, '#fb7185', 0);
+    if (kind === 'acorn') rrect(c, x - 1, y - 1, 2, 2, 0.5, '#ffffff', 0.8);
+    return;
+  }
+  if (kind === 'cat') {
+    c.beginPath();
+    c.moveTo(x - 2.4, y - 0.6);
+    c.quadraticCurveTo(x - 1.2, y + 1.6, x, y);
+    c.quadraticCurveTo(x + 1.2, y + 1.6, x + 2.4, y - 0.6);
+    c.stroke();
+    return;
+  }
+  if (kind === 'dog') ellipse(c, x + 0.6, y + 1.6, 1.5, 1.3, '#fb7185', 0.9);
+  c.beginPath();
+  c.arc(x, y - 2.2, 2.8, Math.PI * 0.18, Math.PI * 0.82);
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.3;
+  c.stroke();
+  if (kind === 'acorn') rrect(c, x - 0.9, y + 0.3, 1.8, 2, 0.5, '#ffffff', 0.8);
+}
+
+/** An arm from the shoulder at an angle (radians), with a fist or paw on the end. */
+function arm(c: C, x: number, y: number, ang: number, len: number, color: string, hand: string): void {
+  c.save();
+  c.translate(x, y);
+  c.rotate(ang);
+  rrect(c, -3.5, -3.5, len + 3.5, 7, 3.5, color);
+  circle(c, len + 1, 0, 3.4, hand, 2);
+  c.restore();
+}
+
+function faceFor(kind: HeroKind, pose: Pose): Face {
+  switch (pose) {
+    case 'run': return 'focus';
+    case 'jump':
+    case 'fall': return 'wide';
+    case 'hurt': return 'ouch';
+    case 'blink': return 'shut';
+    case 'cheer': return 'happy';
+    case 'fidget': return kind === 'dog' ? 'happy' : 'shut';
+    default: return 'open';
+  }
+}
+
+/** The hero itself, before the outline and keyline pass. */
+function heroFigure(c: C, kind: HeroKind, f: number, scuba: boolean, pose: Pose): void {
   if (pose === 'hurt') {
     // Knocked back: the whole hero tips over, with a sweat drop and a little star.
     c.save();
     c.translate(24, 30);
     c.rotate(-0.35);
     c.translate(-24, -30);
-    drawHero(c, kind, 1, scuba, 'run');
+    heroBody(c, kind, 1, scuba, 'run', 'ouch');
     c.restore();
     c.beginPath();
-    c.moveTo(42, 3);
-    c.quadraticCurveTo(47, 10, 42, 12);
-    c.quadraticCurveTo(37, 10, 42, 3);
+    c.moveTo(43, 1);
+    c.quadraticCurveTo(48, 8, 43, 10);
+    c.quadraticCurveTo(38, 8, 43, 1);
     finish(c, '#7dd3fc', 1.5);
-    star(c, 6, 8, 5, 2, '#fde047', 1);
+    star(c, 39, 30, 5, 2, '#fde047', 1);
     return;
   }
+  heroBody(c, kind, f, scuba, pose, faceFor(kind, pose));
+}
+
+function heroBody(c: C, kind: HeroKind, f: number, scuba: boolean, pose: Pose, face: Face): void {
   const L = LOOK[kind];
+  const still = pose === 'idle' || pose === 'blink' || pose === 'fidget';
+  const cheer = pose === 'cheer';
   // Tails (behind everything)
   if (kind === 'acorn') {
+    // A huge bushy S-curve tail that sweeps up over his head.
+    const flick = pose === 'fidget' ? 2 : f ? 1 : 0;
     c.beginPath();
-    c.moveTo(16, 36);
-    c.quadraticCurveTo(-1, 35, 4, 19);
-    c.quadraticCurveTo(8, 2, 21, 7);
-    c.quadraticCurveTo(12, 13, 14, 22);
-    c.quadraticCurveTo(16, 30, 20, 32);
+    c.moveTo(18, 38);
+    c.quadraticCurveTo(-1, 40, 1, 26);
+    c.quadraticCurveTo(2, 17, 9, 13);
+    c.quadraticCurveTo(14, 10, 10, 5);
+    c.quadraticCurveTo(14, -1 - flick, 23, 0 - flick);
+    c.quadraticCurveTo(28, 1 - flick, 26, 5 - flick);
+    c.quadraticCurveTo(22, 3, 19, 6);
+    c.quadraticCurveTo(23, 13, 15, 19);
+    c.quadraticCurveTo(9, 23, 11, 29);
+    c.quadraticCurveTo(13, 33, 21, 33);
     c.closePath();
     finish(c, L.fur, 2.5);
+    // fur tufts and a light streak
     c.beginPath();
-    c.moveTo(10, 30);
-    c.quadraticCurveTo(5, 20, 12, 11);
+    c.moveTo(6, 32);
+    c.quadraticCurveTo(3, 22, 10, 17);
+    c.moveTo(13, 6);
+    c.quadraticCurveTo(16, 2, 22, 3);
     c.strokeStyle = L.furLight;
-    c.lineWidth = 3;
+    c.lineWidth = 2.5;
+    c.stroke();
+    c.beginPath();
+    c.moveTo(4, 24);
+    c.lineTo(1.5, 22);
+    c.moveTo(7, 15);
+    c.lineTo(5, 12.5);
+    c.moveTo(15, 2);
+    c.lineTo(14, -0.5);
+    c.strokeStyle = OUT;
+    c.lineWidth = 1.5;
     c.stroke();
   } else if (kind === 'dog') {
-    ellipse(c, 10, 27, 3.5, 8, L.fur, 2.5, f ? -0.9 : -0.4);
-  } else {
+    // A wagging tail: the tip swings between frames.
+    const tip: [number, number] =
+      pose === 'fidget' ? [12, 12] : pose === 'jump' ? [4, 24] : pose === 'fall' ? [4, 15] :
+      still || cheer ? [5, 18] : f ? [9, 15] : [3, 21];
     const tail = () => {
       c.beginPath();
-      c.moveTo(16, 35);
-      c.quadraticCurveTo(2, 36, 5, 22);
-      c.quadraticCurveTo(7, 13, f ? 2 : 4, 8);
+      c.moveTo(15, 32);
+      c.quadraticCurveTo(tip[0] + 1, 30, tip[0], tip[1]);
+    };
+    tail();
+    c.strokeStyle = OUT;
+    c.lineWidth = 8;
+    c.stroke();
+    tail();
+    c.strokeStyle = L.fur;
+    c.lineWidth = 5;
+    c.stroke();
+    circle(c, tip[0], tip[1], 2.6, L.furLight, 2);
+  } else {
+    // A tall question-mark tail.
+    const wig = pose === 'fidget' ? 2 : f ? 1.5 : 0;
+    const tail = () => {
+      c.beginPath();
+      c.moveTo(18, 35);
+      c.quadraticCurveTo(5, 35, 6, 24);
+      c.quadraticCurveTo(7, 15, 5 - wig, 9);
+      c.quadraticCurveTo(3 - wig, 1, 10 - wig, 1);
+      c.quadraticCurveTo(16 - wig, 1, 15 - wig, 7);
     };
     tail();
     c.strokeStyle = OUT;
@@ -85,6 +329,8 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = '
     c.lineWidth = 4;
     c.stroke();
   }
+  // Cheering: the back arm goes up too (behind the body).
+  if (cheer) arm(c, 18, 26, -Math.PI * 0.72, 13, kind === 'cat' ? L.light : '#64748b', kind === 'cat' ? L.fur : '#94a3b8');
   // Air tank (scuba) or jetpack
   if (scuba) {
     rrect(c, 7, 19, 9, 19, 4, '#facc15');
@@ -93,89 +339,121 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = '
     rrect(c, 9, 22, 9, 15, 3, '#94a3b8');
     rrect(c, 10, 36, 7, 4, 1, '#475569', 1.5);
   }
-  // Legs: running stride, tucked up when jumping, dangling apart when falling.
+  // Legs: running stride, tucked up when jumping, dangling apart when falling, together when standing.
+  const lw = kind === 'dog' ? 9 : kind === 'cat' ? 7 : 8;
   const legs: [number, number, number][] =
     pose === 'jump' ? [[16, 34, 8], [28, 33, 8]] :
     pose === 'fall' ? [[12, 37, 10], [32, 37, 10]] :
+    cheer ? [[14, 37, 10], [29, 37, 10]] :
+    still ? [[18, 37, 10], [25, 37, 10]] :
     [[17 - (f ? 4 : 0), 37, 10], [27 + (f ? 4 : 0), 37, 10]];
-  for (const [lx, ly, lh] of legs) rrect(c, lx, ly, 8, lh, 3, '#475569');
+  for (const [lx, ly, lh] of legs) rrect(c, lx, ly, lw, lh, 3, '#475569');
+  for (const [lx, ly, lh] of legs) line(c, lx + 2.2, ly + 2, lx + 2.2, ly + lh - 3, 'rgba(255,255,255,0.25)', 1.5);
   if (scuba) {
-    for (const [lx, ly, lh] of legs) poly(c, [lx - 2, ly + lh - 3, lx + 9, ly + lh - 3, lx + 11, ly + lh, lx - 4, ly + lh], '#f97316', 1.5);
+    for (const [lx, ly, lh] of legs) poly(c, [lx - 2, ly + lh - 3, lx + lw + 1, ly + lh - 3, lx + lw + 3, ly + lh, lx - 4, ly + lh], '#f97316', 1.5);
   }
-  // Body armor
-  rrect(c, 14, 21, 24, 19, 8, L.armor);
+  // Body armor: Dog is stocky, Cat is slim.
+  const [bx, by, bw, bh, br] =
+    kind === 'dog' ? [12, 20, 27, 21, 9] : kind === 'cat' ? [16, 22, 20, 18, 7] : [14, 21, 24, 19, 8];
+  rrect(c, bx, by, bw, bh, br, L.armor);
   // armor shading: darker along the bottom
   c.save();
   c.beginPath();
-  roundRectPath(c, 15, 22, 22, 17, 7);
+  roundRectPath(c, bx + 1, by + 1, bw - 2, bh - 2, br - 1);
   c.clip();
   c.fillStyle = 'rgba(15,23,42,0.22)';
-  c.fillRect(14, 33, 26, 8);
+  c.fillRect(bx, by + bh - 7, bw + 2, 8);
   c.restore();
-  rrect(c, 18, 25, 10, 6, 3, L.light, 0);
-  circle(c, 33, 35, 1.5, '#1e3a8a', 0);
-  circle(c, 19, 35, 1.5, '#1e3a8a', 0);
+  rrect(c, bx + 4, by + 4, Math.round(bw * 0.42), 6, 3, L.light, 0);
+  circle(c, bx + bw - 5, by + bh - 5, 1.5, '#1e3a8a', 0);
+  circle(c, bx + 5, by + bh - 5, 1.5, '#1e3a8a', 0);
   // Arm (raised a little when jumping, more when falling)
-  const ay = pose === 'jump' ? -3 : pose === 'fall' ? -7 : 0;
-  if (kind === 'acorn') {
-    rrect(c, 30, 28 + ay, 14, 7, 3, '#64748b');
-    circle(c, 44, 31.5 + ay, 2, '#0f172a', 0);
+  const ay = pose === 'jump' ? -3 : pose === 'fall' ? -7 : still ? 1 : 0;
+  const ax = bx + bw - 8;
+  if (cheer) {
+    // front arm thrown up (behind the head, so the fist pokes out above the face)
+    arm(c, ax + 2, 26, -Math.PI * 0.24, 17, kind === 'cat' ? L.light : '#64748b', kind === 'cat' ? L.fur : '#94a3b8');
+  } else if (pose === 'fidget' && kind !== 'dog') {
+    // drawn after the head (below)
+  } else if (kind === 'acorn') {
+    rrect(c, ax, 28 + ay, 14, 7, 3, '#64748b');
+    circle(c, ax + 14, 31.5 + ay, 2, '#0f172a', 0);
   } else if (kind === 'dog') {
-    rrect(c, 30, 29 + ay, 10, 7, 3, '#94a3b8');
-    poly(c, [40, 29 + ay, 45, 30 + ay, 40, 32 + ay], '#e2e8f0', 1.5);
-    poly(c, [40, 33 + ay, 45, 35 + ay, 40, 36 + ay], '#e2e8f0', 1.5);
+    rrect(c, ax, 29 + ay, 10, 7, 3, '#94a3b8');
+    poly(c, [ax + 10, 29 + ay, ax + 15, 30 + ay, ax + 10, 32 + ay], '#e2e8f0', 1.5);
+    poly(c, [ax + 10, 33 + ay, ax + 15, 35 + ay, ax + 10, 36 + ay], '#e2e8f0', 1.5);
   } else {
-    rrect(c, 30, 29 + ay, 9, 7, 3, L.light);
-    circle(c, 40, 32 + ay, 3.5, L.fur, 2);
+    rrect(c, ax, 29 + ay, 9, 7, 3, L.light);
+    circle(c, ax + 10, 32 + ay, 3.5, L.fur, 2);
   }
   // Head
+  let mx = 37;
+  const glass = !scuba;
   if (kind === 'acorn') {
-    poly(c, [23, 9, 24, 1, 30, 7], L.fur);
-    poly(c, [31, 6, 35, 1, 38, 8], L.fur);
+    poly(c, [19, 11, 17, 2, 25, 6], L.fur);
+    poly(c, [20, 9, 19.5, 5, 22.5, 6.5], '#f9a8d4', 0);
     circle(c, 31, 15, 10, L.fur);
-    ellipse(c, 36, 19, 6.5, 4.5, L.furLight, 0);
-    helmet(c, 31, 15, 11, L.armor);
-    rrect(c, 29, 10, 13, 6, 3, L.visor, 2);
-    rrect(c, 31, 11, 4, 2, 1, '#ffffff', 0);
-    circle(c, 41.5, 18, 2, '#3f1d0b', 0);
+    ellipse(c, 36, 19.5, 6.5, 4.5, L.furLight, 0);
+    acornCap(c, 31, 15, 12);
+    circle(c, 42, 18.5, 2, '#3f1d0b', 0);
+    visorFace(c, 28, 8.4, L, face, glass);
+    mx = 37.5;
   } else if (kind === 'dog') {
     circle(c, 30, 15, 10, L.fur);
     ellipse(c, 39, 19, 7, 5, L.furLight, 2);
     circle(c, 45, 17, 2.5, '#111827', 0);
     helmet(c, 30, 15, 11, L.armor);
-    rrect(c, 28, 10, 12, 6, 3, L.visor, 2);
-    rrect(c, 30, 11, 4, 2, 1, '#ffffff', 0);
-    ellipse(c, 24, 18, 4, 8, '#7c4a1e', 2, 0.35);
+    visorFace(c, 27, 8.4, L, face, glass);
+    // big floppy ear hanging out from under the helmet (flops with the stride)
+    const flop = pose === 'jump' || pose === 'fall' ? -0.15 : f ? 0.25 : 0.4;
+    ellipse(c, 22.5, 21, 5.5, 10, '#7c4a1e', 2.5, flop);
+    ellipse(c, 23.5, 22, 2.5, 6.5, '#9a6232', 0, flop);
+    mx = 40;
   } else {
-    poly(c, [21, 11, 22, 1, 29, 6], L.fur);
-    poly(c, [33, 6, 39, 0, 41, 11], L.fur);
-    poly(c, [24, 8, 24.5, 4, 27, 6], '#f9a8d4', 0);
+    poly(c, [21, 13, 21, -1, 29, 6], L.fur);
+    poly(c, [33, 6, 40, -1, 41, 13], L.fur);
+    poly(c, [23, 9, 23, 3, 26.5, 6.5], '#f9a8d4', 0);
+    poly(c, [36, 6, 39, 2, 39.3, 8], '#f9a8d4', 0);
     circle(c, 31, 15, 10, L.fur);
-    ellipse(c, 37, 19, 5, 4, L.furLight, 0);
-    poly(c, [39, 17, 42, 17, 40.5, 19], '#ec4899', 0);
-    line(c, 39, 20, 47, 18, OUT, 1);
-    line(c, 39, 21, 47, 22, OUT, 1);
+    ellipse(c, 37, 19.5, 5, 4, L.furLight, 0);
+    poly(c, [39.5, 17.6, 42.5, 17.6, 41, 19.4], '#ec4899', 0);
+    line(c, 40, 20.5, 47, 18.5, OUT, 1);
+    line(c, 40, 21.5, 47, 22.5, OUT, 1);
     helmet(c, 31, 15, 11, L.armor);
-    rrect(c, 29, 10, 13, 6, 3, L.visor, 2);
-    rrect(c, 31, 11, 4, 2, 1, '#ffffff', 0);
+    visorFace(c, 28, 8.4, L, face, glass);
+    mx = 39;
   }
   // Scuba mask and air hose
   if (scuba) {
     c.beginPath();
     c.moveTo(13, 18);
-    c.quadraticCurveTo(14, 4, 30, 6);
+    c.quadraticCurveTo(14, 4, 28, 6);
     c.strokeStyle = OUT;
     c.lineWidth = 3;
     c.stroke();
-    rrect(c, 27, 8, 17, 11, 5, 'rgba(186,230,253,0.75)', 2.5);
-    rrect(c, 29, 10, 5, 3, 1.5, '#ffffff', 0);
+    rrect(c, kind === 'dog' ? 25.5 : 26.5, 7.4, 18, 11.5, 5, 'rgba(186,230,253,0.45)', 2.5);
+    line(c, kind === 'dog' ? 40.5 : 41.5, 9.2, kind === 'dog' ? 39 : 40, 12, 'rgba(255,255,255,0.9)', 1.4);
     c.beginPath();
     c.moveTo(14, 22);
-    c.quadraticCurveTo(26, 30, 38, 22);
+    c.quadraticCurveTo(21, 28, 29, 23);
     c.strokeStyle = '#1e293b';
     c.lineWidth = 3;
     c.stroke();
-    circle(c, 39, 22, 3, '#334155', 1.5);
+    circle(c, 30, 22.5, 2.8, '#334155', 1.5);
+  }
+  mouth(c, kind, mx, 21.6, face);
+  // Fidget: Acorn nibbles an acorn, Cat licks her paw.
+  if (pose === 'fidget' && kind !== 'dog') {
+    arm(c, ax, 29, -Math.PI * 0.28, 9, kind === 'cat' ? L.light : '#64748b', kind === 'cat' ? L.fur : '#94a3b8');
+    if (kind === 'acorn') {
+      ellipse(c, mx + 2.5, 23.5, 2.6, 3, '#b45309', 1.5);
+      c.beginPath();
+      c.arc(mx + 2.5, 22.2, 2.9, Math.PI, TAU);
+      c.closePath();
+      finish(c, '#78350f', 1.5);
+    } else {
+      ellipse(c, mx + 0.6, 23.2, 1.3, 1.6, '#fb7185', 0.9);
+    }
   }
   // Captain Acorn's golden chain necklace
   if (kind === 'acorn') {
@@ -183,6 +461,113 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = '
       const a = Math.PI * (0.15 + (i / 6) * 0.7);
       goldLink(c, 26 + Math.cos(a) * 9, 21 + Math.sin(a) * 6, i % 2 ? Math.PI / 2 : 0, 0.8);
     }
+  }
+}
+
+/** A thin white rim light along the top edges of the figure (just inside the outline). */
+function rimLight(c: C, w: number, h: number, s: number): void {
+  const img = c.getImageData(0, 0, w, h);
+  const d = img.data;
+  const a = (x: number, y: number) => (y < 0 ? 0 : d[(y * w + x) * 4 + 3]);
+  const near = Math.round(3 * s);
+  const far = Math.round(4 * s);
+  const hit: number[] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (a(x, y) > 250 && a(x, y - near) > 200 && a(x, y - far) < 40) hit.push((y * w + x) * 4);
+    }
+  }
+  for (const i of hit) {
+    d[i] += (255 - d[i]) * 0.5;
+    d[i + 1] += (255 - d[i + 1]) * 0.5;
+    d[i + 2] += (255 - d[i + 2]) * 0.5;
+  }
+  c.putImageData(img, 0, 0);
+}
+
+/** A copy of the figure's silhouette in one flat color. */
+function silhouette(src: HTMLCanvasElement, color: string): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const o = out.getContext('2d')!;
+  o.drawImage(src, 0, 0);
+  o.globalCompositeOperation = 'source-in';
+  o.fillStyle = color;
+  o.fillRect(0, 0, out.width, out.height);
+  return out;
+}
+
+/** Stamps a silhouette all around, which grows it outward by r pixels. */
+function grow(o: C, sil: HTMLCanvasElement, r: number): void {
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU;
+    o.drawImage(sil, Math.cos(a) * r, Math.sin(a) * r);
+    o.drawImage(sil, Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5);
+  }
+}
+
+const KEYLINE = '#fff3d6';
+
+/**
+ * Draws a hero into a 48x48 area. The figure is drawn slightly smaller than the frame, then given a heavy
+ * dark outline, a cream keyline outside it and a white rim light, so heroes pop on dark levels too.
+ * Works on a scaled canvas too (for hi-res copies): the passes run at the canvas's own resolution.
+ */
+function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = 'run'): void {
+  const m = c.getTransform();
+  const s = Math.max(1, Math.hypot(m.a, m.b));
+  const size = Math.ceil(48 * s);
+  const fig = document.createElement('canvas');
+  fig.width = fig.height = size;
+  const g = fig.getContext('2d', { willReadFrequently: true })!;
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  g.scale(s, s);
+  g.translate(24, 47.5);
+  g.scale(0.93, 0.93);
+  g.translate(-24, -47.5);
+  heroFigure(g, kind, f, scuba, pose);
+  rimLight(g, size, size, s);
+  const out = document.createElement('canvas');
+  out.width = out.height = size;
+  const o = out.getContext('2d')!;
+  grow(o, silhouette(fig, KEYLINE), 2.6 * s);
+  grow(o, silhouette(fig, OUT), 1.1 * s);
+  o.drawImage(fig, 0, 0);
+  c.save();
+  c.setTransform(1, 0, 0, 1, m.e, m.f);
+  c.drawImage(out, 0, 0);
+  c.restore();
+}
+
+/** The round badge that pops up over a hero's head when you switch to them. */
+function drawHeroBadge(c: C, kind: HeroKind): void {
+  const L = LOOK[kind];
+  circle(c, 16, 16, 13, '#fff3d6', 0);
+  circle(c, 16, 16, 11.5, L.armor, 2.5);
+  c.beginPath();
+  c.arc(16, 16, 8.5, Math.PI * 1.15, Math.PI * 1.5);
+  c.strokeStyle = 'rgba(255,255,255,0.6)';
+  c.lineWidth = 2;
+  c.stroke();
+  if (kind === 'acorn') {
+    ellipse(c, 16, 18.5, 4.5, 5, '#c08040', 1.5);
+    c.beginPath();
+    c.arc(16, 15.5, 5.5, Math.PI, TAU);
+    c.closePath();
+    finish(c, '#78350f', 1.5);
+    line(c, 16, 10, 17, 7.5, OUT, 1.8);
+  } else if (kind === 'dog') {
+    c.save();
+    c.translate(16, 16);
+    c.rotate(-0.6);
+    rrect(c, -5, -1.6, 10, 3.2, 1.5, '#ffffff', 0);
+    for (const [bx, by] of [[-5, -2], [-5, 2], [5, -2], [5, 2]]) circle(c, bx, by, 2.2, '#ffffff', 0);
+    c.restore();
+  } else {
+    ellipse(c, 16, 19, 4, 3.3, '#ffffff', 0);
+    for (const [px, py] of [[10.5, 14.5], [14, 11.5], [18, 11.5], [21.5, 14.5]]) circle(c, px, py, 1.8, '#ffffff', 0);
   }
 }
 
@@ -498,10 +883,11 @@ export function generateArt(scene: Phaser.Scene): void {
       tex(scene, `${kind}-${f}`, 48, 48, (c) => drawHero(c, kind, f));
       tex(scene, `${kind}-scuba-${f}`, 48, 48, (c) => drawHero(c, kind, f, true));
     }
-    for (const pose of ['jump', 'fall', 'hurt'] as const) {
+    for (const pose of ['jump', 'fall', 'hurt', 'idle', 'blink', 'cheer', 'fidget'] as const) {
       tex(scene, `${kind}-${pose}`, 48, 48, (c) => drawHero(c, kind, 0, false, pose));
       tex(scene, `${kind}-scuba-${pose}`, 48, 48, (c) => drawHero(c, kind, 0, true, pose));
     }
+    tex(scene, `${kind}-badge`, 32, 32, (c) => drawHeroBadge(c, kind));
   }
   for (const f of [0, 1]) {
     tex(scene, `crocb-${f}`, 48, 28, (c) => drawBabyCroc(c, false, f));

@@ -3,6 +3,7 @@ import type { LevelScene } from '../scenes/LevelScene';
 import type { InputFrame } from '../controls';
 import { HERO_INFO, type HeroKind } from '../heroes';
 import { sfx } from '../audio';
+import { HERO_COLOR } from '../art';
 
 const JET_THRUST = 2700;
 const JET_MAX_UP = -300;
@@ -21,6 +22,10 @@ const CORNER_FORGIVE = 8;
 const LEDGE_FORGIVE = 10;
 /** Sneaking switches itself off this long after Cat has gone all the way through a laser. */
 const SNEAK_AUTO_OFF_MS = 1000;
+/** Standing still this long starts a little fidget (and again every FIDGET_EVERY after that). */
+const FIDGET_AFTER = 4000;
+const FIDGET_EVERY = 7000;
+const FIDGET_MS = 960;
 
 /**
  * The player. One physics body that changes "suit" between Captain Acorn, Robo Dog and Robo Cat.
@@ -49,6 +54,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
 
   readonly look: Phaser.GameObjects.Image;
   private readonly badge: Phaser.GameObjects.Image;
+  /** The new hero's badge, popping up over the head on a switch. */
+  private readonly kindBadge: Phaser.GameObjects.Image;
   private readonly squash = { x: 1, y: 1 };
   private lookAlpha = 1;
   private nextBubble = 0;
@@ -65,6 +72,13 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   private wasOnGround = true;
   private prevVy = 0;
   private prevVx = 0;
+  /** Idle: when the hero started standing still (-1 while not idle), and the blink timer. */
+  private idleSince = -1;
+  private idling = false;
+  private nextBlink = 0;
+  private blinkUntil = 0;
+  private cheerUntil = 0;
+  private readonly badgeRise = { v: 0 };
 
   constructor(
     readonly level: LevelScene,
@@ -88,6 +102,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.lastSafe = { x, y };
     this.look = level.add.image(x, y + 24, this.texture.key).setOrigin(0.5, 1).setDepth(10);
     this.badge = level.add.image(x, y - 40, 'shh').setDepth(11).setVisible(false);
+    this.kindBadge = level.add.image(x, y - 48, `${kind}-badge`).setDepth(11).setVisible(false);
     level.events.on('postupdate', this.syncLook, this);
     level.events.once('shutdown', () => level.events.off('postupdate', this.syncLook, this));
   }
@@ -119,15 +134,66 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.sneaking = false;
     this.anims.stop();
     this.setTexture(`${this.skin}-0`);
+    this.idleSince = -1;
     this.level.puffs.explode(10, this.x, this.y);
+    this.transformFlourish();
     if (kind === 'dog') sfx.bark();
     else if (kind === 'cat') sfx.meow();
     else sfx.chitter();
   }
 
+  /** A quick 250 ms beat on a hero switch: white flash, a scale pop, a spark ring and the hero's badge. */
+  private transformFlourish(): void {
+    const lv = this.level;
+    const tweens = lv.tweens;
+    this.look.setTintFill(0xffffff);
+    lv.time.delayedCall(110, () => this.look.clearTint());
+    tweens.killTweensOf(this.squash);
+    this.squash.x = this.squash.y = 0.6;
+    tweens.add({ targets: this.squash, x: 1, y: 1, duration: 250, ease: 'Back.easeOut', easeParams: [3.2] });
+    const color = HERO_COLOR[this.kind];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const sp = lv.add.image(this.x, this.y + 2, 'spark').setDepth(12).setTint(color, 0xffffff, color, color);
+      tweens.add({
+        targets: sp,
+        x: this.x + Math.cos(a) * 38,
+        y: this.y + 2 + Math.sin(a) * 34,
+        scale: { from: 1.1, to: 0.2 },
+        alpha: { from: 1, to: 0 },
+        duration: 300,
+        ease: 'Quad.easeOut',
+        onComplete: () => sp.destroy(),
+      });
+    }
+    const b = this.kindBadge;
+    const rise = this.badgeRise;
+    tweens.killTweensOf([b, rise]);
+    rise.v = 0;
+    b.setTexture(`${this.kind}-badge`).setVisible(true).setAlpha(1).setScale(0);
+    tweens.add({ targets: b, scale: 1, duration: 250, ease: 'Back.easeOut' });
+    tweens.add({ targets: b, alpha: 0, delay: 650, duration: 300, onComplete: () => b.setVisible(false) });
+    tweens.add({ targets: rise, v: 14, delay: 650, duration: 300, ease: 'Quad.easeIn' });
+  }
+
+  /** Show the cheer pose for a while whenever the hero stands still (a win, a rescue). */
+  cheer(ms: number): void {
+    this.cheerUntil = this.level.clock + ms;
+  }
+
+  /** A big squash for a drop-in landing (respawn). */
+  dropLanded(): void {
+    this.setSquash(1.3, 0.72, 70, 200);
+    this.level.landDust(this.x, this.body.bottom, 1);
+    // Already landed: don't let the next frame's landing check replace this squash with a small one.
+    this.wasOnGround = true;
+  }
+
   tick(time: number, delta: number, inp: InputFrame): void {
     this.jetting = false;
     if (this.frozen) {
+      this.idling = false;
+      this.idleSince = -1;
       this.setVelocityX(0);
       return;
     }
@@ -191,6 +257,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   private animate(time: number, onGround: boolean): void {
     const b = this.body;
     const moving = Math.abs(b.velocity.x) > 5;
+    this.idling = false;
+    if (time < this.hurtPoseUntil || !onGround || moving) this.idleSince = -1;
     if (time < this.hurtPoseUntil) {
       this.anims.stop();
       this.setTexture(`${this.skin}-hurt`);
@@ -199,10 +267,32 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.setTexture(`${this.skin}-${b.velocity.y < -40 ? 'jump' : 'fall'}`);
     } else if (moving) {
       this.anims.play(`${this.skin}-run`, true);
+    } else if (time < this.cheerUntil) {
+      this.anims.stop();
+      this.setTexture(`${this.skin}-cheer`);
     } else {
       this.anims.stop();
-      this.setTexture(`${this.skin}-0`);
+      this.setTexture(`${this.skin}-${this.idlePose(time)}`);
     }
+  }
+
+  /** Standing still: feet together and breathing, a blink every few seconds, and a fidget after a while. */
+  private idlePose(time: number): string {
+    this.idling = true;
+    if (this.idleSince < 0) {
+      this.idleSince = time;
+      this.nextBlink = time + Phaser.Math.Between(1500, 3000);
+    }
+    if (time >= this.nextBlink) {
+      this.blinkUntil = time + 120;
+      this.nextBlink = time + Phaser.Math.Between(3000, 5000);
+    }
+    const idleFor = time - this.idleSince;
+    if (idleFor > FIDGET_AFTER) {
+      const t = (idleFor - FIDGET_AFTER) % FIDGET_EVERY;
+      if (t < FIDGET_MS) return Math.floor(t / 160) % 2 ? 'idle' : 'fidget';
+    }
+    return time < this.blinkUntil ? 'blink' : 'idle';
   }
 
   /** Copies position, texture and facing onto the visible image, after physics has moved the body. */
@@ -216,17 +306,20 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     const time = this.level.clock;
     // Cat tiptoes while sneaking: a small quick bob as she walks.
     const tiptoe = this.sneaking && this.onGround && Math.abs(this.body.velocity.x) > 5 ? -Math.abs(Math.sin(time / 90)) * 3 : 0;
+    // Standing still, the hero breathes: a slow, gentle squash and stretch.
+    const breath = this.idling ? Math.sin(time / 420) * 0.025 : 0;
     look
       .setVisible(this.visible)
       .setTexture(this.texture.key, this.frame.name)
       .setFlipX(this.flipX)
       .setPosition(this.x, this.y + 24 + tiptoe)
-      .setScale(this.squash.x, this.squash.y)
+      .setScale(this.squash.x * (1 - breath * 0.6), this.squash.y * (1 + breath))
       .setAngle(this.angle)
       .setAlpha(this.lookAlpha);
     this.badge
       .setVisible(this.visible && this.sneaking)
       .setPosition(this.x + this.facing * 10, this.y - 38 + Math.sin(time / 200) * 2);
+    if (this.kindBadge.visible) this.kindBadge.setPosition(this.x, this.y - 48 - this.badgeRise.v);
   }
 
   /** Squash on landing (harder landings squash more), with a puff of dust. */
