@@ -4,6 +4,8 @@ import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng,
 import { generateWorldArt, createWorldAnims } from './artWorlds';
 import { generateSceneArt } from './artScenes';
 import { generateUiArt } from './artUi';
+import { shade, shadeEllipse, googly, brow, cheek, tongue, spiralEye, wobblyMouth, ouchEye, grit, sweat, dangerHalo } from './artKit';
+import { generateFreedArt } from './artFreed';
 
 /*
  * Placeholder art, drawn with the Canvas 2D API at startup. Every texture key used by the game
@@ -189,9 +191,10 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = '
 // ---------------------------------------------------------------- enemies
 
 function drawBabyCroc(c: C, armored: boolean, f: number): void {
-  const G = '#22c55e';
-  const D = '#15803d';
-  const B = '#bbf7d0';
+  // Yellow-olive with an orange bandana, so it stands out from green grass.
+  const G = '#bcc23a';
+  const D = '#7c8420';
+  const B = '#fef3c7';
   // curved, tapering tail
   c.beginPath();
   c.moveTo(14, 13);
@@ -204,7 +207,7 @@ function drawBabyCroc(c: C, armored: boolean, f: number): void {
     rrect(c, lx, 18, 7, 9, 3, D, 2);
     line(c, lx + 1, 26.5, lx + 7, 26.5, '#f8fafc', 1.2);
   }
-  // body with a pale belly
+  // body with a pale belly, a darker underside and a highlight
   ellipse(c, 21, 16, 12, 8, G);
   c.save();
   c.beginPath();
@@ -212,46 +215,60 @@ function drawBabyCroc(c: C, armored: boolean, f: number): void {
   c.clip();
   c.fillStyle = B;
   c.fillRect(8, 19, 26, 6);
-  c.fillStyle = 'rgba(255,255,255,0.3)';
-  c.beginPath();
-  c.ellipse(17, 11, 6, 2.5, -0.2, 0, TAU);
-  c.fill();
   c.restore();
+  shadeEllipse(c, 21, 16, 12, 8, 0.7);
   // back ridges
-  for (const x of [13, 18, 23, 28]) poly(c, [x - 2.5, 9.5, x, 5.5, x + 2.5, 9.5], D, 1.2);
+  for (const x of [13, 18, 23]) poly(c, [x - 2.5, 9.5, x, 5.5, x + 2.5, 9.5], D, 1.2);
+  if (armored) {
+    for (const [x, w] of [[10, 8], [18, 7]]) rrect(c, x, 7, w, 6, 2, '#cbd5e1', 1.8);
+    for (const x of [14, 21.5]) circle(c, x, 10, 1, '#64748b', 0);
+  }
+  // orange bandana knotted at the back of the neck
+  poly(c, [24, 12, 18.5, 8.5, 19.5, 14], '#ea580c', 1.3);
+  poly(c, [24, 13, 19, 18, 21.5, 12], '#ea580c', 1.3);
+  rrect(c, 23, 8, 7, 13, 3, '#f97316', 1.6);
+  circle(c, 26.5, 11, 0.9, '#fff7ed', 0);
+  circle(c, 26.5, 16.5, 0.9, '#fff7ed', 0);
   // head and snout
-  rrect(c, 26, 9, 20, 11, 5, G);
+  rrect(c, 28, 9, 18, 11, 5, G);
+  shade(c, () => {
+    c.beginPath();
+    roundRectPath(c, 28, 9, 18, 11, 5);
+  }, 28, 9, 18, 11, 0.65);
   ellipse(c, 43, 10.5, 3, 2.2, G, 1.5);
   circle(c, 44, 10, 0.9, OUT, 0);
-  // toothy grin
+  // cheeky grin with a tongue poking out
+  tongue(c, 41, 17, 3.2, 5, 1.1);
   c.beginPath();
-  c.moveTo(30, 17);
-  c.quadraticCurveTo(37, 19.5, 45, 16);
+  c.moveTo(31, 16.5);
+  c.quadraticCurveTo(38, 19.5, 45, 15.5);
   c.strokeStyle = OUT;
   c.lineWidth = 1.5;
   c.stroke();
   c.fillStyle = '#ffffff';
-  for (const x of [32, 36, 40]) {
+  c.strokeStyle = OUT;
+  c.lineWidth = 0.8;
+  for (const x of [33, 36.5]) {
     c.beginPath();
-    c.moveTo(x, 17.5);
-    c.lineTo(x + 2.4, 17.8);
-    c.lineTo(x + 1.2, 20.5);
+    c.moveTo(x, 17.4);
+    c.lineTo(x + 2.4, 17.9);
+    c.lineTo(x + 1.2, 20);
     c.closePath();
     c.fill();
+    c.stroke();
   }
-  // big eye on top of the head
-  circle(c, 31, 8, 4.5, '#ffffff', 2);
-  circle(c, 32, 8.5, 2.2, armored ? '#ef4444' : '#111827', 0);
-  circle(c, 31, 7, 0.9, '#ffffff', 0);
+  cheek(c, 37, 14, 2.6, 1.6);
   if (armored) {
+    // a little robot cap with the googly eye bulging out in front of it
     c.beginPath();
     c.arc(31, 8, 7, Math.PI, TAU);
     c.closePath();
     finish(c, '#9ca3af', 2);
-    rrect(c, 26.5, 6.5, 9, 2.5, 1, '#475569', 0);
-    for (const [x, w] of [[10, 8], [18, 8], [26, 5]]) rrect(c, x, 7, w, 6, 2, '#cbd5e1', 1.8);
-    for (const x of [14, 22]) circle(c, x, 10, 1, '#64748b', 0);
+    line(c, 26, 5, 29, 2.5, 'rgba(255,255,255,0.6)', 1.2);
   }
+  // big googly eye on top of the head
+  googly(c, 32, 7.5, 4.8, 0.5, 0.2, 1.8);
+  brow(c, 32.5, 2.2, 7, 0.8, 1.4);
 }
 
 function drawPigeon(c: C, f: number): void {
@@ -262,24 +279,34 @@ function drawPigeon(c: C, f: number): void {
   line(c, 18, 25, 17, 31, '#f97316', 2);
   line(c, 23, 25, 24, 31, '#f97316', 2);
   // plump teardrop body
-  c.beginPath();
-  c.moveTo(10, 19);
-  c.quadraticCurveTo(14, 9, 27, 11);
-  c.quadraticCurveTo(35, 15, 31, 23);
-  c.quadraticCurveTo(21, 30, 10, 19);
-  c.closePath();
+  const body = () => {
+    c.beginPath();
+    c.moveTo(10, 19);
+    c.quadraticCurveTo(14, 9, 27, 11);
+    c.quadraticCurveTo(35, 15, 31, 23);
+    c.quadraticCurveTo(21, 30, 10, 19);
+    c.closePath();
+  };
+  body();
   finish(c, '#94a3b8', 2.5);
   ellipse(c, 23, 22, 7, 3.5, '#cbd5e1', 0);
-  // shimmering neck
-  c.globalAlpha = 0.85;
-  ellipse(c, 28, 15, 4.5, 5.5, '#10b981', 0);
-  ellipse(c, 29, 18, 3.5, 3, '#a855f7', 0);
-  c.globalAlpha = 1;
-  // head with a robot visor
+  shade(c, body, 10, 11, 25, 17, 0.65, false);
+  // shimmering purple-teal neck, so it pops against the grey skyline
+  c.save();
+  body();
+  c.clip();
+  ellipse(c, 28, 15, 5.5, 6.5, '#14b8a6', 0);
+  ellipse(c, 29, 19, 4.5, 3.5, '#a855f7', 0);
+  ellipse(c, 27, 13, 2.2, 1.4, 'rgba(255,255,255,0.45)', 0, -0.4);
+  c.restore();
+  // head with see-through robot goggles over a googly eye
   circle(c, 32, 10, 7, '#64748b');
-  rrect(c, 30, 6.5, 10, 5, 2, '#334155', 1.5);
-  circle(c, 37, 9, 1.6, '#ef4444', 0);
-  poly(c, [38.5, 10.5, 44, 12.5, 38.5, 14.5], '#f97316', 1.5);
+  googly(c, 35.5, 8.8, 3.6, 0.5, 0.1, 1.3);
+  rrect(c, 30.5, 5, 10, 7.5, 3, 'rgba(186,230,253,0.3)', 1.5);
+  line(c, 32, 6.3, 34, 6.3, 'rgba(255,255,255,0.8)', 1);
+  brow(c, 35.5, 3.4, 6, 0.8, 1.4);
+  poly(c, [38.5, 11, 44, 12.8, 38.5, 14.8], '#f97316', 1.5);
+  cheek(c, 34, 14, 2.2, 1.4);
   // wing over the body
   featherWing(c, 18, 16, f, '#e2e8f0', '#94a3b8');
 }
@@ -292,7 +319,10 @@ export const TURKEY_FEATHERS = 9;
 const FEATHER_SHOT_ORDER = [0, 8, 1, 7, 2, 6, 3, 5, 4];
 export const FEATHER_COLORS = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
 
-function drawTurkey(c: C, tired: boolean, feathers = TURKEY_FEATHERS): void {
+export type BossFace = 'normal' | 'tired' | 'ouch';
+
+function drawTurkey(c: C, face: BossFace | boolean, feathers = TURKEY_FEATHERS): void {
+  const mode: BossFace = face === true ? 'tired' : face === false ? 'normal' : face;
   const cols = FEATHER_COLORS;
   const gone = new Set(FEATHER_SHOT_ORDER.slice(0, TURKEY_FEATHERS - feathers));
   for (let i = 0; i < TURKEY_FEATHERS; i++) {
@@ -307,33 +337,49 @@ function drawTurkey(c: C, tired: boolean, feathers = TURKEY_FEATHERS): void {
   poly(c, [64, 124, 74, 116, 84, 124], '#f59e0b', 2);
   circle(c, 62, 80, 32, '#b45309');
   ellipse(c, 70, 90, 20, 16, '#d6a35c', 0);
+  shadeEllipse(c, 62, 80, 32, 32, 0.68);
   for (let i = 0; i < 5; i++) circle(c, 50 + i * 7, 62 + (i % 2) * 3, 1.8, '#78350f', 0);
   ellipse(c, 54, 82, 16, 11, '#92400e', 2.5, 0.35);
   line(c, 44, 80, 62, 88, '#78350f', 2);
   rrect(c, 80, 34, 18, 42, 8, '#a8a29e');
+  shade(c, () => {
+    c.beginPath();
+    roundRectPath(c, 80, 34, 18, 42, 8);
+  }, 80, 34, 18, 42, 0.7);
   line(c, 82, 50, 96, 50, '#78716c', 2);
   line(c, 82, 60, 96, 60, '#78716c', 2);
+  circle(c, 89, 56, 1.6, '#57534e', 0);
   circle(c, 92, 34, 15, '#78716c');
+  shadeEllipse(c, 92, 34, 15, 15, 0.7);
   line(c, 88, 20, 84, 7, '#334155', 3);
   circle(c, 84, 6, 4, '#ef4444', 2);
-  if (tired) {
+  if (mode === 'tired') {
+    // beak hanging open with the tongue flopping out
     poly(c, [104, 28, 122, 32, 104, 36], '#fbbf24', 2);
-    poly(c, [104, 40, 118, 47, 104, 44], '#fbbf24', 2);
+    tongue(c, 110, 38, 6, 13, 1.6);
+    poly(c, [104, 40, 118, 47, 104, 45], '#fbbf24', 2);
+  } else if (mode === 'ouch') {
+    poly(c, [104, 26, 121, 31, 104, 33], '#fbbf24', 2);
+    grit(c, 103, 33, 14, 8, 1.6);
+    poly(c, [104, 42, 119, 45, 104, 48], '#fbbf24', 2);
   } else {
     poly(c, [104, 29, 122, 37, 104, 44], '#fbbf24', 2);
+    line(c, 106, 37, 118, 37, 'rgba(120,53,15,0.6)', 1.2);
   }
   ellipse(c, 106, 54, 5, 10, '#dc2626');
-  circle(c, 96, 30, 6.5, '#ffffff');
-  if (tired) {
-    line(c, 92, 26, 100, 34, OUT, 2.5);
-    line(c, 100, 26, 92, 34, OUT, 2.5);
+  if (mode === 'tired') {
+    spiralEye(c, 96, 30, 7.5, 2);
+  } else if (mode === 'ouch') {
+    ouchEye(c, 96, 29, 8.5, 2);
+    sweat(c, 80, 16, 1.2);
   } else {
-    circle(c, 97, 30, 3.5, '#ef4444', 0);
-    line(c, 88, 21, 103, 25, OUT, 4);
+    googly(c, 96, 30, 7.5, 0.5, 0.1, 2);
+    brow(c, 95, 20.5, 14, 2.5, 3);
+    cheek(c, 87, 41, 4.5, 2.8);
   }
 }
 
-function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired'): void {
+function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired' | 'ouch'): void {
   const G = '#16a34a';
   const D = '#166534';
   poly(c, [4, 74, 62, 52, 62, 94], G);
@@ -342,6 +388,7 @@ function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired'): void {
   for (let x = 50; x <= 120; x += 14) poly(c, [x, 46, x + 7, 32, x + 14, 46], D, 2);
   ellipse(c, 92, 70, 52, 30, G);
   ellipse(c, 98, 84, 38, 10, '#86efac', 0);
+  shadeEllipse(c, 92, 70, 52, 30, 0.72);
   // Stolen gold chains around his neck
   for (let r = 0; r < 3; r++) {
     for (let i = 0; i <= 10; i++) {
@@ -351,30 +398,35 @@ function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired'): void {
       goldLink(c, x, y, i % 2 ? Math.PI / 2 : 0, 1);
     }
   }
+  const tooth = (x: number, y: number, dy: number) => {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + 3, y + dy);
+    c.lineTo(x + 6, y);
+    c.fillStyle = '#ffffff';
+    c.fill();
+    c.strokeStyle = OUT;
+    c.lineWidth = 1.2;
+    c.stroke();
+  };
   const open = mode === 'open';
   if (open) {
     ellipse(c, 162, 64, 28, 10, '#b91c1c', 2);
     rrect(c, 132, 70, 58, 14, 7, G);
-    c.fillStyle = '#ffffff';
-    for (let x = 140; x < 186; x += 8) {
-      c.beginPath();
-      c.moveTo(x, 70);
-      c.lineTo(x + 3, 63);
-      c.lineTo(x + 6, 70);
-      c.fill();
-    }
+    for (let x = 140; x < 186; x += 8) tooth(x, 70, -7);
   } else {
     rrect(c, 132, 58, 60, 14, 7, G);
   }
   rrect(c, 130, 34, 64, open ? 22 : 26, 12, G);
-  c.fillStyle = '#ffffff';
-  const ty = open ? 56 : 60;
-  for (let x = 138; x < 188; x += 8) {
+  shade(c, () => {
     c.beginPath();
-    c.moveTo(x, ty);
-    c.lineTo(x + 3, ty + 6);
-    c.lineTo(x + 6, ty);
-    c.fill();
+    roundRectPath(c, 130, 34, 64, open ? 22 : 26, 12);
+  }, 130, 34, 64, open ? 22 : 26, 0.75);
+  const ty = open ? 56 : 60;
+  if (mode === 'ouch') {
+    grit(c, 140, 56, 44, 10, 2);
+  } else {
+    for (let x = 138; x < 188; x += 8) tooth(x, ty, 6);
   }
   circle(c, 186, 40, 2, OUT, 0);
   circle(c, 180, 40, 2, OUT, 0);
@@ -382,16 +434,21 @@ function drawBigCroc(c: C, mode: 'normal' | 'open' | 'tired'): void {
   poly(c, [136, 30, 139, 13, 147, 23, 154, 9, 161, 23, 169, 13, 172, 30], '#facc15');
   circle(c, 154, 24, 2.5, '#ef4444', 1);
   if (mode === 'tired') {
+    // Dizzy: spiral eyes, a wobbly mouth and his tongue flopping out.
+    spiralEye(c, 147, 40, 6.5, 2);
+    spiralEye(c, 162, 40, 6.5, 2);
+    wobblyMouth(c, 136, 172, 63, 1.6, 3, 2.2);
+    tongue(c, 176, 61, 8, 15, 2);
+  } else if (mode === 'ouch') {
+    // The sunglasses bounce up off his face.
     c.save();
-    c.translate(154, 44);
-    c.rotate(0.35);
-    rrect(c, -16, -2, 32, 10, 4, '#111827');
+    c.translate(150, 31);
+    c.rotate(-0.25);
+    rrect(c, -16, -5, 32, 9, 4, '#111827', 2);
     c.restore();
-    circle(c, 147, 38, 5, '#ffffff', 2);
-    circle(c, 161, 38, 5, '#ffffff', 2);
-    line(c, 145, 36, 149, 40, OUT, 1.5);
-    line(c, 159, 36, 163, 40, OUT, 1.5);
-    ellipse(c, 176, 74, 5, 8, '#f472b6', 2);
+    ouchEye(c, 147, 42, 7, 2);
+    ouchEye(c, 162, 42, 7, 2);
+    sweat(c, 128, 26, 1.3);
   } else {
     rrect(c, 138, 32, 32, 12, 4, '#111827');
     line(c, 142, 35, 148, 35, '#64748b', 2);
@@ -509,25 +566,33 @@ export function generateArt(scene: Phaser.Scene): void {
     tex(scene, `pigeon-${f}`, 44, 34, (c) => drawPigeon(c, f));
   }
   tex(scene, 'turkey', 128, 128, (c) => drawTurkey(c, false));
+  tex(scene, 'turkey-ouch', 128, 128, (c) => drawTurkey(c, 'ouch'));
   for (let n = 0; n <= TURKEY_FEATHERS; n++) {
     tex(scene, `turkey-${n}`, 128, 128, (c) => drawTurkey(c, false, n));
     tex(scene, `turkey-tired-${n}`, 128, 128, (c) => drawTurkey(c, true, n));
+    tex(scene, `turkey-ouch-${n}`, 128, 128, (c) => drawTurkey(c, 'ouch', n));
   }
-  FEATHER_COLORS.forEach((color, i) =>
-    tex(scene, `feather-${i}`, 32, 12, (c) => {
-      // Points right; the projectile is rotated to its direction of travel.
-      ellipse(c, 15, 6, 13, 4.5, color, 2);
-      line(c, 2, 6, 30, 6, '#e5e7eb', 2);
-      circle(c, 29, 6, 2.5, '#94a3b8', 1);
-    }),
-  );
+  FEATHER_COLORS.forEach((color, i) => {
+    // Points right; the projectile is rotated to its direction of travel. A red halo (pulsing between the
+    // two textures), a thick outline and a hot red-orange quill give every boss shot the same danger look.
+    const feather = (c: C, strong: boolean) => {
+      dangerHalo(c, 40, 20, strong);
+      ellipse(c, 19, 10, 13, 4.8, color, 3);
+      line(c, 7, 10, 31, 10, '#ff3d1f', 2.4);
+      circle(c, 32, 10, 3, '#ef4444', 2);
+    };
+    tex(scene, `feather-${i}`, 40, 20, (c) => feather(c, false));
+    tex(scene, `feather-${i}-pulse`, 40, 20, (c) => feather(c, true));
+  });
   tex(scene, 'bigcroc', 200, 110, (c) => drawBigCroc(c, 'normal'));
   tex(scene, 'bigcroc-open', 200, 110, (c) => drawBigCroc(c, 'open'));
   tex(scene, 'bigcroc-tired', 200, 110, (c) => drawBigCroc(c, 'tired'));
+  tex(scene, 'bigcroc-ouch', 200, 110, (c) => drawBigCroc(c, 'ouch'));
 
   tex(scene, 'tiles1', 160, 32, tilesWorld1);
   tex(scene, 'tiles2', 160, 32, tilesWorld2);
   generateWorldArt(scene);
+  generateFreedArt(scene);
 
 
   tex(scene, 'chain', 30, 26, (c) => {
@@ -586,7 +651,12 @@ export function generateArt(scene: Phaser.Scene): void {
   });
   tex(scene, 'fuel', 22, 28, (c) => {
     rrect(c, 3, 5, 16, 21, 4, '#f97316');
+    shade(c, () => {
+      c.beginPath();
+      roundRectPath(c, 3, 5, 16, 21, 4);
+    }, 3, 5, 16, 21, 0.65);
     rrect(c, 7, 1, 8, 5, 2, '#64748b', 2);
+    line(c, 8.5, 2.5, 11, 2.5, 'rgba(255,255,255,0.6)', 1);
     poly(c, [12, 9, 7, 17, 11, 17, 9, 23, 15, 14, 11, 14], '#fde047', 1);
   });
   tex(scene, 'acorn', 16, 18, (c) => {

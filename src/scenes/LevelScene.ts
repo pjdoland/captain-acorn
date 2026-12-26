@@ -18,6 +18,9 @@ type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
 const SIGN_HERO: Record<string, HeroKind> = { '1': 'acorn', '2': 'dog', '3': 'cat' };
 const WALKER_CHARS: Record<string, WalkerKind> = { b: 'croc', a: 'croca', k: 'crab', m: 'mummy', s: 'scarab' };
 const FLYER_BY_WORLD: Record<WorldId, FlyerKind> = { 1: 'pigeon', 2: 'pigeon', 3: 'fish', 4: 'vulture' };
+/** Hitbox sizes of the boss shots (their textures are bigger, to fit the glow). */
+const PROJECTILE_HITBOX: Record<string, [number, number]> = { feather: [32, 12], tooth: [16, 12], orb: [20, 20] };
+
 const DIRT_TINT: Record<WorldId, number> = { 1: 0xc08457, 2: 0xfcd34d, 3: 0xfef3c7, 4: 0xfde68a };
 
 /** Tile indexes in each world's tileset. */
@@ -84,6 +87,11 @@ export class LevelScene extends Phaser.Scene {
   private startKind: HeroKind = 'acorn';
   private pendingExits: { x: number; floor: number }[] = [];
   private result: LevelResult = { newBest: false, unlockedNew: false };
+  /** Game speed for the boss-defeat slow motion (1 is normal). */
+  private timeScale = 1;
+  private slowMoLeft = 0;
+  /** Steps of the boss intro, run on the level clock so pausing holds them. */
+  private introSteps: { at: number; run: () => void }[] = [];
 
   constructor() {
     super('Level');
@@ -109,6 +117,9 @@ export class LevelScene extends Phaser.Scene {
     this.bg = [];
     this.seesaws = [];
     this.pendingExits = [];
+    this.timeScale = 1;
+    this.slowMoLeft = 0;
+    this.introSteps = [];
   }
 
   create(): void {
@@ -151,6 +162,7 @@ export class LevelScene extends Phaser.Scene {
       this.events.off('resume', this.onResume, this);
       this.events.off('postupdate', this.updateShadows, this);
       this.game.events.off(Phaser.Core.Events.HIDDEN, this.onHidden, this);
+      this.setTimeScale(1);
       setJetSound(false);
       this.scene.stop('Hud');
       resetTouch();
@@ -158,7 +170,10 @@ export class LevelScene extends Phaser.Scene {
     this.addShadow(this.player, 1);
 
     this.banner(`${this.def.id}  ${this.def.name}`, 1800);
-    if (this.boss) this.time.delayedCall(400, () => this.boss && this.banner(this.boss.bossName.toUpperCase() + '!', 1400, 200));
+    if (this.boss) {
+      this.time.delayedCall(400, () => this.boss && this.banner(this.boss.bossName.toUpperCase() + '!', 1400, 200));
+      this.bossIntro(this.boss);
+    }
     resetTouch();
     this.scene.launch('Hud');
     playMusic(levelSongId(this.def));
@@ -494,8 +509,14 @@ export class LevelScene extends Phaser.Scene {
   update(_gameTime: number, delta: number): void {
     // Gameplay timers use this.clock rather than this.time.now: Phaser's scene clock jumps forward
     // by the length of a pause on resume, which would expire every timer at once.
-    this.clock += Math.min(delta, 50);
+    const real = Math.min(delta, 50);
+    if (this.slowMoLeft > 0) {
+      this.slowMoLeft -= real;
+      if (this.slowMoLeft <= 0) this.setTimeScale(1);
+    }
+    this.clock += real * this.timeScale;
     const time = this.clock;
+    while (this.introSteps.length && this.introSteps[0].at <= time) this.introSteps.shift()!.run();
     const cam = this.cameras.main;
     scrollBackdrop(this.bg, cam.scrollX, this.clock);
     if (this.finished) return;
@@ -825,11 +846,69 @@ export class LevelScene extends Phaser.Scene {
   fireProjectile(key: string, x: number, y: number, tx: number, ty: number, speed: number): void {
     speed *= this.diff.projectileSpeed;
     const o = this.hazards.create(x, y, key) as Sprite;
-    (o.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
+    const body = o.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    // The textures have a glow around them; keep the hitbox the size of the shot itself.
+    const hit = PROJECTILE_HITBOX[key.split('-')[0]];
+    if (hit) body.setSize(hit[0], hit[1], true);
     const a = Phaser.Math.Angle.Between(x, y, tx, ty);
     o.setVelocity(Math.cos(a) * speed, Math.sin(a) * speed).setRotation(a).setDepth(7);
+    // The red danger halo pulses.
+    const pulse = `${key}-pulse`;
+    if (this.textures.exists(pulse)) {
+      const ev = this.time.addEvent({
+        delay: 120,
+        loop: true,
+        callback: () => (o.active ? o.setTexture(o.texture.key === key ? pulse : key) : ev.remove()),
+      });
+    }
     // Safety net in case one flies off without hitting anything.
     this.time.delayedCall(4000, () => o.active && o.destroy());
+  }
+
+  /** Slow motion for a moment (boss defeat). Restored in update(), and on shutdown in case the level ends first. */
+  slowMo(ms: number, scale: number): void {
+    this.slowMoLeft = ms;
+    this.setTimeScale(scale);
+  }
+
+  private setTimeScale(s: number): void {
+    this.timeScale = s;
+    this.time.timeScale = s;
+    this.tweens.timeScale = s;
+    // Arcade physics' timeScale works the other way round: 2 is half speed.
+    if (this.physics.world) this.physics.world.timeScale = 1 / s;
+    for (const em of [this.puffs, this.sparks, this.stars, this.armorBits, this.wrapBits]) if (em?.active) em.timeScale = s;
+  }
+
+  /**
+   * The boss intro: the camera pans and zooms to the boss, it roars with a squash and a small shake,
+   * then the camera pans back. The hero waits (and can't be hurt) until it's over; the boss stays in
+   * its intro mode a little longer, so it can't attack during it.
+   */
+  private bossIntro(boss: Boss): void {
+    const cam = this.cameras.main;
+    const p = this.player;
+    p.frozen = true;
+    const at = (ms: number, run: () => void) => this.introSteps.push({ at: this.clock + ms, run });
+    at(0, () => {
+      cam.stopFollow();
+      cam.pan(boss.x, boss.y - 20, 450, 'Sine.easeInOut');
+      cam.zoomTo(1.15, 450, 'Sine.easeInOut');
+    });
+    at(500, () => {
+      if (boss.dead) return;
+      boss.roar();
+      cam.shake(320, 0.006);
+    });
+    at(1050, () => {
+      cam.pan(p.x, p.y, 400, 'Sine.easeInOut');
+      cam.zoomTo(1, 400, 'Sine.easeInOut');
+    });
+    at(1500, () => {
+      cam.startFollow(p, true, 0.12, 0.12);
+      if (!this.finished && !this.rescuing && p.hearts > 0) p.frozen = false;
+    });
   }
 
   private popHazard(h: Sprite): void {
