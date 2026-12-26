@@ -1,6 +1,6 @@
 # Captain Acorn
 
-A run-and-jump browser game designed with Evan (age 5). Captain Acorn, a squirrel in robot armor, teams up with Robo Dog and Robo Cat to get the golden chains back from the Crocodile and his helper, the Robot Turkey, then dives to an underwater reef to face the Robo Shark and treks to the desert pyramids to face the Robo Sphinx and its mummies.
+A run-and-jump browser game designed with Evan (age 5). Captain Acorn, a squirrel in robot armor, teams up with Captain Bones (a dog) and Captain Catfood (a cat) to get the golden chains back from the Crocodile and his helper, the Robot Turkey, then dives to an underwater reef to face the Robo Shark and treks to the desert pyramids to face the Robo Sphinx and its mummies.
 
 See [PLAN.md](PLAN.md) for the game design.
 

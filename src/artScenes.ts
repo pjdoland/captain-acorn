@@ -934,31 +934,150 @@ function brokenColumn(c: C, x: number, h: number): void {
   rrect(c, x - 22, GROUND - 10, 44, 10, 2, '#d6a35c', 2);
 }
 
-function camel(c: C, x: number): void {
-  const B = '#c08a4a';
-  for (const lx of [x - 26, x - 14, x + 14, x + 26]) line(c, lx, GROUND - 40, lx + (lx > x ? 2 : -2), GROUND, OUT, 5);
-  for (const lx of [x - 26, x - 14, x + 14, x + 26]) line(c, lx, GROUND - 40, lx + (lx > x ? 2 : -2), GROUND, B, 3);
-  ellipse(c, x, GROUND - 48, 38, 16, B);
-  ellipse(c, x - 6, GROUND - 64, 14, 12, B, 2.5);
+/** A friendly camel standing on the sand, facing right. (x, GROUND) is under its middle; s scales it. */
+function camel(c: C, x: number, s = 1, blanket = true): void {
+  const B = '#c9965a'; // coat
+  const D = '#9c6a36'; // shade
+  const L = '#e6bd85'; // light
+  c.save();
+  c.translate(x, GROUND);
+  c.scale(s, s);
+  const leg = (lx: number, top: number, fill: string, back: boolean): void => {
+    // a tapered thigh, a knobbly knee, a slim shin and a wide soft foot
+    c.beginPath();
+    c.moveTo(lx - 6, top);
+    c.quadraticCurveTo(lx - 5, top + 14, lx - 2.6, -26);
+    c.lineTo(lx - 2.2, -4);
+    c.lineTo(lx + 2.2, -4);
+    c.lineTo(lx + 2.6, -26);
+    c.quadraticCurveTo(lx + 6, top + 14, lx + 6, top);
+    c.closePath();
+    finish(c, fill, 2.2);
+    ellipse(c, lx, -25, 3.6, 3, fill, 1.8);
+    ellipse(c, lx + (back ? -1 : 1.5), -2.5, 6, 3, D, 1.8);
+  };
+  // far legs first, a little darker
+  leg(-20, -52, D, true);
+  leg(24, -50, D, false);
+  // tail with a tuft
   c.beginPath();
-  c.moveTo(x + 30, GROUND - 52);
-  c.quadraticCurveTo(x + 50, GROUND - 62, x + 46, GROUND - 82);
+  c.moveTo(-36, -62);
+  c.quadraticCurveTo(-46, -50, -42, -34);
   c.strokeStyle = OUT;
-  c.lineWidth = 11;
+  c.lineWidth = 5;
   c.stroke();
-  c.strokeStyle = B;
-  c.lineWidth = 8;
+  c.strokeStyle = D;
+  c.lineWidth = 2.5;
   c.stroke();
-  ellipse(c, x + 52, GROUND - 84, 11, 6, B, 2);
-  circle(c, x + 52, GROUND - 87, 1.6, OUT, 0);
-  rrect(c, x - 18, GROUND - 64, 22, 10, 3, '#b91c1c', 2);
+  ellipse(c, -42, -32, 3.6, 5, '#5c3a1a', 1.8);
+  // long curved neck
+  c.beginPath();
+  c.moveTo(26, -72);
+  c.quadraticCurveTo(48, -70, 50, -100);
+  c.lineTo(64, -100);
+  c.quadraticCurveTo(62, -58, 38, -48);
+  c.closePath();
+  finish(c, B, 2.5);
+  line(c, 41, -56, 57, -88, 'rgba(156,106,54,0.55)', 3);
+  // body with one big hump
+  const body = (): void => {
+    c.beginPath();
+    c.moveTo(-38, -56);
+    c.quadraticCurveTo(-42, -72, -28, -76);
+    c.bezierCurveTo(-22, -112, 14, -112, 20, -76);
+    c.quadraticCurveTo(32, -74, 38, -64);
+    c.quadraticCurveTo(42, -48, 30, -44);
+    c.quadraticCurveTo(0, -36, -30, -44);
+    c.quadraticCurveTo(-39, -48, -38, -56);
+    c.closePath();
+  };
+  body();
+  finish(c, B, 0);
+  c.save();
+  body();
+  c.clip();
+  ellipse(c, 0, -38, 48, 12, D, 0); // belly shade
+  ellipse(c, -4, -102, 16, 8, L, 0); // hump highlight
+  c.restore();
+  body();
+  c.lineWidth = 2.5;
+  c.strokeStyle = OUT;
+  c.stroke();
+  // near legs
+  leg(-28, -46, B, true);
+  leg(16, -46, B, false);
+  // head: long muzzle, droopy lip, ear, sleepy eye with lashes
+  c.beginPath();
+  c.moveTo(48, -102);
+  c.quadraticCurveTo(52, -116, 66, -112);
+  c.quadraticCurveTo(80, -110, 84, -102);
+  c.quadraticCurveTo(87, -94, 80, -92);
+  c.quadraticCurveTo(72, -90, 66, -94);
+  c.quadraticCurveTo(56, -90, 50, -96);
+  c.closePath();
+  finish(c, B, 2.5);
+  ellipse(c, 78, -95, 6, 3.6, L, 0); // muzzle light
+  ellipse(c, 49, -110, 3.4, 6, D, 2, -0.5); // ear
+  c.beginPath();
+  c.ellipse(63, -105, 3.4, 3.2, 0, 0, Math.PI * 2);
+  finish(c, '#ffffff', 1.6);
+  circle(c, 64, -104.4, 1.8, '#1e1b4b', 0);
+  circle(c, 63.4, -105.4, 0.6, '#ffffff', 0);
+  c.beginPath(); // heavy sleepy lid
+  c.ellipse(63, -105, 3.6, 3.4, 0, Math.PI, Math.PI * 2);
+  finish(c, D, 1.6);
+  for (const [lx, ly] of [[60, -106], [63, -107.5], [66, -106]]) line(c, lx, ly, lx - 0.6, ly - 2.4, OUT, 1);
+  ellipse(c, 82, -101, 1.6, 1, OUT, 0); // nostril
+  c.beginPath(); // a contented smile
+  c.moveTo(74, -94.5);
+  c.quadraticCurveTo(79, -92.5, 83, -95);
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.4;
+  c.stroke();
+  ellipse(c, 70, -97, 2.6, 1.6, 'rgba(244,114,182,0.45)', 0); // rosy cheek
+  // a soft hair tuft on the head and a little chest fluff
+  for (const [hx, hy] of [[54, -113], [57, -115], [60, -114]]) circle(c, hx, hy, 2.4, D, 1.2);
+  if (blanket) {
+    // a woven blanket over the hump, with stripes and tassels (no gold, so it never looks collectible)
+    const cloth = (): void => {
+      c.beginPath();
+      c.moveTo(-24, -84);
+      c.bezierCurveTo(-18, -106, 12, -106, 18, -84);
+      c.lineTo(22, -64);
+      c.quadraticCurveTo(-2, -58, -28, -64);
+      c.closePath();
+    };
+    cloth();
+    finish(c, '#b4413a', 0);
+    c.save();
+    cloth();
+    c.clip();
+    for (const [y, col] of [[-90, '#2f6f73'], [-80, '#e9dcc0'], [-72, '#2f6f73']] as [number, string][]) {
+      c.fillStyle = col;
+      c.fillRect(-30, y, 56, 4);
+    }
+    for (let zx = -28; zx < 24; zx += 6) poly(c, [zx, -76, zx + 3, -79, zx + 6, -76], '#7a2a25', 0);
+    ellipse(c, -4, -100, 12, 4, 'rgba(255,255,255,0.25)', 0);
+    c.restore();
+    cloth();
+    c.lineWidth = 2.5;
+    c.strokeStyle = OUT;
+    c.stroke();
+    for (let tx = -24; tx <= 18; tx += 7) {
+      const ty = -63 + Math.abs(tx + 3) * 0.06;
+      line(c, tx, ty, tx, ty + 6, '#7a2a25', 2);
+      circle(c, tx, ty + 7, 1.8, '#2f6f73', 1);
+    }
+  }
+  c.restore();
 }
 
 function desertNear(c: C): void {
   drawPalm(c, 100, GROUND + 15, 1, 1);
   brokenColumn(c, 360, 90);
   brokenColumn(c, 410, 50);
-  camel(c, 700);
+  camel(c, 690);
+  camel(c, 790, 0.55, false);
   drawPalm(c, 980, GROUND + 15, 0.9, -1);
   drawPalm(c, 1040, GROUND + 15, 0.7, 1);
   brokenColumn(c, 1350, 70);

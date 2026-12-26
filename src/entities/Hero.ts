@@ -4,6 +4,7 @@ import type { InputFrame } from '../controls';
 import { HERO_INFO, type HeroKind } from '../heroes';
 import { sfx } from '../audio';
 import { HERO_COLOR } from '../art';
+import { textStyle } from '../constants';
 
 const JET_THRUST = 2700;
 const JET_MAX_UP = -300;
@@ -28,7 +29,7 @@ const FIDGET_EVERY = 7000;
 const FIDGET_MS = 960;
 
 /**
- * The player. One physics body that changes "suit" between Captain Acorn, Robo Dog and Robo Cat.
+ * The player. One physics body that changes "suit" between Captain Acorn, Captain Bones and Captain Catfood.
  *
  * The physics sprite itself is never drawn. What you see is `look`, a separate image that copies its
  * texture and position every frame, so it can squash and stretch without changing the hitbox.
@@ -56,6 +57,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   private readonly badge: Phaser.GameObjects.Image;
   /** The new hero's badge, popping up over the head on a switch. */
   private readonly kindBadge: Phaser.GameObjects.Image;
+  /** The hero's name, shown with the badge on a switch ("Captain Bones!"). */
+  private readonly nameTag: Phaser.GameObjects.Text;
   private readonly squash = { x: 1, y: 1 };
   private lookAlpha = 1;
   private nextBubble = 0;
@@ -103,6 +106,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.look = level.add.image(x, y + 24, this.texture.key).setOrigin(0.5, 1).setDepth(10);
     this.badge = level.add.image(x, y - 40, 'shh').setDepth(11).setVisible(false);
     this.kindBadge = level.add.image(x, y - 48, `${kind}-badge`).setDepth(11).setVisible(false);
+    this.nameTag = level.add.text(x, y - 78, '', textStyle(20)).setOrigin(0.5).setDepth(11).setVisible(false);
     level.events.on('postupdate', this.syncLook, this);
     level.events.once('shutdown', () => level.events.off('postupdate', this.syncLook, this));
   }
@@ -174,6 +178,11 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     tweens.add({ targets: b, scale: 1, duration: 250, ease: 'Back.easeOut' });
     tweens.add({ targets: b, alpha: 0, delay: 650, duration: 300, onComplete: () => b.setVisible(false) });
     tweens.add({ targets: rise, v: 14, delay: 650, duration: 300, ease: 'Quad.easeIn' });
+    const tag = this.nameTag;
+    tweens.killTweensOf(tag);
+    tag.setText(`${HERO_INFO[this.kind].name}!`).setVisible(true).setAlpha(1).setScale(0);
+    tweens.add({ targets: tag, scale: 1, duration: 250, ease: 'Back.easeOut' });
+    tweens.add({ targets: tag, alpha: 0, delay: 1100, duration: 300, onComplete: () => tag.setVisible(false) });
   }
 
   /** Show the cheer pose for a while whenever the hero stands still (a win, a rescue). */
@@ -320,6 +329,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       .setVisible(this.visible && this.sneaking)
       .setPosition(this.x + this.facing * 10, this.y - 38 + Math.sin(time / 200) * 2);
     if (this.kindBadge.visible) this.kindBadge.setPosition(this.x, this.y - 48 - this.badgeRise.v);
+    if (this.nameTag.visible) this.nameTag.setPosition(this.x, this.y - 74 - this.badgeRise.v);
   }
 
   /** Squash on landing (harder landings squash more), with a puff of dust. */

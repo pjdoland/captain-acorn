@@ -929,7 +929,7 @@ export class LevelScene extends Phaser.Scene {
   }
 
   /**
-   * Robo Dog digs dirt: in front first, then above his head, then below his feet.
+   * Captain Bones digs dirt: in front first, then above his head, then below his feet.
    * Holding Up (or the jump button) digs upward first.
    */
   dig(hero: Hero, preferUp = false, pressed = true): void {
