@@ -11,6 +11,13 @@ const TOOTH_REGROW_MS = 1500;
 /** The most damage a boss takes in one "tired" window, so fights last a few rounds. */
 const MAX_DAMAGE_PER_REST = 4;
 
+/** How long the boss waits in its intro while the camera shows it off (LevelScene plays the intro). */
+const INTRO_MS = 1700;
+/** The wind-up before every shot or charge: squash, blink, then stretch on release. */
+export const TELL_MS = 300;
+/** How long the "ouch" face shows after a hit. */
+const OUCH_MS = 300;
+
 /**
  * Bosses can only be hurt while they are tired (dizzy stars over their head).
  * Acorns do 1 damage, stomps do 2. Touching a tired boss is safe.
@@ -29,6 +36,17 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
   protected wasAir = false;
   private hitUntil = 0;
   private nextStar = 0;
+  private ouchUntil = 0;
+  private ouchShown = false;
+  /** Visual-only squash and stretch, applied just for rendering so the physics body never changes size. */
+  sqX = 1;
+  sqY = 1;
+  private sqTween?: Phaser.Tweens.Tween | Phaser.Tweens.TweenChain;
+  private savedY = 0;
+  /** True while a wind-up squash is showing (released by the next shot, charge or mode change). */
+  protected telling = false;
+  /** A shot waiting for its wind-up to finish. Dropped if the boss changes mode first. */
+  private pendingShot?: { at: number; mode: string; fire: () => void };
   /** A bouncing "bonk here" arrow over the boss while it can be hurt. */
   private readonly arrow: Phaser.GameObjects.Image;
 
@@ -44,6 +62,95 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
     this.setCollideWorldBounds(true);
     this.setDepth(6);
     this.arrow = level.add.image(x, y, 'bonk-arrow').setDepth(12).setVisible(false);
+    level.events.on('prerender', this.beforeRender, this);
+    level.events.on('render', this.afterRender, this);
+    this.once('destroy', () => {
+      level.events.off('prerender', this.beforeRender, this);
+      level.events.off('render', this.afterRender, this);
+    });
+  }
+
+  /** Squash and stretch for drawing only, kept standing on its feet. Undone in afterRender. */
+  private beforeRender(): void {
+    this.savedY = this.y;
+    if (this.sqX === 1 && this.sqY === 1) return;
+    this.setScale(this.sqX, this.sqY);
+    this.y += (this.height * (1 - this.sqY)) / 2;
+  }
+
+  private afterRender(): void {
+    if (this.scaleX === 1 && this.scaleY === 1) return;
+    this.setScale(1, 1);
+    this.y = this.savedY;
+  }
+
+  /** Tween the visual squash to (sx, sy). */
+  protected squashTo(sx: number, sy: number, duration: number, ease = 'Sine.easeOut'): void {
+    this.sqTween?.stop();
+    this.sqTween = this.level.tweens.add({ targets: this, sqX: sx, sqY: sy, duration, ease });
+  }
+
+  /** Wind up: squash down with a red blink. Released (stretch) by release(). */
+  protected anticipate(ms = TELL_MS): void {
+    this.telling = true;
+    this.squashTo(1.1, 0.9, ms);
+    this.setTint(0xff8a8a);
+    this.level.time.delayedCall(Math.min(110, ms / 2), () => this.active && !this.dead && this.clearTint());
+  }
+
+  /** Let go of a wind-up: a quick stretch, then back to normal. */
+  protected release(): void {
+    this.telling = false;
+    this.sqTween?.stop();
+    this.sqTween = this.level.tweens.chain({
+      targets: this,
+      tweens: [
+        { sqX: 0.92, sqY: 1.1, duration: 90, ease: 'Quad.easeOut' },
+        { sqX: 1, sqY: 1, duration: 180, ease: 'Sine.easeInOut' },
+      ],
+    });
+  }
+
+  /** Fire a shot after a short wind-up, so the hero can see it coming. */
+  protected telegraph(fire: () => void, ms = TELL_MS): void {
+    if (this.pendingShot) {
+      // Shots closer together than a wind-up: the earlier one goes now.
+      const prev = this.pendingShot;
+      this.pendingShot = undefined;
+      prev.fire();
+    }
+    this.pendingShot = { at: this.level.clock + ms, mode: this.mode, fire };
+    this.anticipate(ms);
+  }
+
+  /** Boss intro: a big squash and roar while the camera looks at it. */
+  roar(): void {
+    this.roarSound();
+    this.sqTween?.stop();
+    this.sqTween = this.level.tweens.chain({
+      targets: this,
+      tweens: [
+        { sqX: 1.15, sqY: 0.85, duration: 160, ease: 'Sine.easeOut' },
+        { sqX: 0.94, sqY: 1.12, duration: 140, ease: 'Quad.easeOut' },
+        { sqX: 1.04, sqY: 0.97, duration: 160, ease: 'Sine.easeInOut', yoyo: true, repeat: 1 },
+        { sqX: 1, sqY: 1, duration: 140 },
+      ],
+    });
+  }
+
+  protected abstract roarSound(): void;
+
+  /** The texture for the current mode (without the ouch face). */
+  protected abstract look(): string;
+
+  /** The ouch-face texture shown for a moment after a hit. */
+  protected abstract ouchLook(): string;
+
+  /** Show the right face: the ouch face right after a hit, otherwise the mode's look. */
+  protected refresh(): void {
+    const ouch = this.level.clock < this.ouchUntil ? this.ouchLook() : '';
+    this.ouchShown = ouch !== '' && this.scene.textures.exists(ouch);
+    this.setTexture(this.ouchShown ? ouch : this.look());
   }
 
   get onGround(): boolean {
@@ -70,6 +177,8 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
   }
 
   protected setMode(mode: string, duration = 0): void {
+    if (mode !== this.mode) this.pendingShot = undefined;
+    if (this.telling) this.release();
     this.mode = mode;
     this.modeUntil = this.level.clock + duration;
     const wasVulnerable = this.vulnerable;
@@ -104,17 +213,43 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
     this.hitUntil = now + 350;
     this.setTintFill(0xffffff);
     this.level.time.delayedCall(90, () => this.clearTint());
+    this.ouchUntil = now + OUCH_MS;
+    this.refresh();
     sfx.bossHit();
     if (this.hp <= 0) this.defeat();
     return true;
   }
 
+  /** Bits that fly off when the boss is beaten (armor plates and bolts, plus feathers, teeth or stone). */
+  protected abstract defeatBits(): { key: string; n: number; tint?: number[] }[];
+
   private defeat(): void {
     this.dead = true;
     this.vulnerable = false;
+    this.pendingShot = undefined;
     this.body.setEnable(false);
     sfx.boom();
     this.level.cameras.main.shake(600, 0.02);
+    this.level.cameras.main.flash(260, 255, 255, 255);
+    this.level.slowMo(500, 0.4);
+    for (const bit of [{ key: 'plate-bit', n: 10 }, { key: 'bolt-bit', n: 8 }, ...this.defeatBits()]) {
+      if (!this.scene.textures.exists(bit.key)) continue;
+      const em = this.level.add
+        .particles(this.x, this.y - 10, bit.key, {
+          emitting: false,
+          lifespan: 1300,
+          speed: { min: 160, max: 360 },
+          angle: { min: 200, max: 340 },
+          gravityY: 700,
+          rotate: { start: 0, end: Phaser.Math.Between(-540, 540) },
+          scale: { start: 1.3, end: 0.9 },
+          alpha: { start: 1, end: 0, ease: 'Quad.easeIn' },
+          ...(bit.tint ? { tint: bit.tint } : {}),
+        })
+        .setDepth(21);
+      em.explode(bit.n);
+      this.level.time.delayedCall(2000, () => em.destroy());
+    }
     this.level.tweens.add({
       targets: this,
       angle: this.flipX ? 90 : -90,
@@ -132,11 +267,19 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
 
   preUpdate(time: number, delta: number): void {
     super.preUpdate(time, delta);
+    const now = this.level.clock;
     const show = this.vulnerable && !this.dead;
     this.arrow.setVisible(show);
-    if (show) this.arrow.setPosition(this.x, this.body.top - 34 - Math.abs(Math.sin(this.level.clock / 160)) * 14);
+    if (show) this.arrow.setPosition(this.x, this.body.top - 34 - Math.abs(Math.sin(now / 160)) * 14);
+    if (this.ouchShown && now >= this.ouchUntil) this.refresh();
     if (this.dead) return;
-    this.think(this.level.clock);
+    const shot = this.pendingShot;
+    if (shot && now >= shot.at) {
+      this.pendingShot = undefined;
+      if (shot.mode === this.mode) shot.fire();
+      if (this.telling) this.release();
+    }
+    this.think(now);
     this.setFlipX(this.dir < 0);
     this.wasAir = !this.onGround;
   }
@@ -154,13 +297,24 @@ export class RobotTurkey extends Boss {
     super(level, x, y, `turkey-${TURKEY_FEATHERS}`);
     this.body.setSize(72, 96).setOffset(28, 32);
     this.setHp(8);
-    this.setMode('intro', 1400);
+    this.setMode('intro', INTRO_MS);
+  }
+
+  protected roarSound(): void {
     sfx.gobble();
   }
 
   /** Texture shows the current tail: missing feathers have been shot. */
-  private refresh(): void {
-    this.setTexture(`turkey${this.mode === 'tired' ? '-tired' : ''}-${this.feathers}`);
+  protected look(): string {
+    return `turkey${this.mode === 'tired' ? '-tired' : ''}-${this.feathers}`;
+  }
+
+  protected ouchLook(): string {
+    return `turkey-ouch-${this.feathers}`;
+  }
+
+  protected defeatBits(): { key: string; n: number; tint?: number[] }[] {
+    return [{ key: 'feather-bit', n: 12, tint: FEATHER_COLORS.map((c) => parseInt(c.slice(1), 16)) }];
   }
 
   /** Shoot one tail feather in the given direction (radians). */
@@ -209,7 +363,7 @@ export class RobotTurkey extends Boss {
         this.faceplayer();
         b.setVelocityX(this.dir * 70 * this.spd);
         if (time > this.nextShot && this.feathers > 0) {
-          this.shootFeather(time, this.angleToPlayer());
+          this.telegraph(() => this.shootFeather(this.level.clock, this.angleToPlayer()));
           this.nextShot = time + this.shotGap(900);
         }
         if (time > this.modeUntil) this.setMode('windup', 700);
@@ -217,6 +371,7 @@ export class RobotTurkey extends Boss {
       case 'windup':
         b.setVelocityX(0);
         this.setAngle(Math.sin(time * 0.05) * 6);
+        if (!this.telling && time > this.modeUntil - TELL_MS) this.anticipate();
         if (time > this.modeUntil) this.setMode('charge', 2600);
         break;
       case 'charge':
@@ -229,7 +384,7 @@ export class RobotTurkey extends Boss {
         break;
       case 'tired':
         b.setVelocityX(0);
-        if (this.restIsOver(time)) this.setMode('flap');
+        if (this.restIsOver(time)) this.setMode('flap', TELL_MS);
         break;
       case 'flap':
         if (this.onGround) {
@@ -237,16 +392,21 @@ export class RobotTurkey extends Boss {
           if (this.wasAir) {
             this.level.cameras.main.shake(150, 0.01);
             sfx.stomp();
-            this.modeUntil = time + 450;
-            // Landing shakes loose a spread of three feathers.
+            // Room for the feather wind-up, then the next jump's wind-up.
+            this.modeUntil = time + 2 * TELL_MS + 50;
+            // Landing shakes loose a spread of three feathers (after a wind-up).
             this.faceplayer();
-            const a = this.angleToPlayer();
-            for (const spread of [-0.3, 0, 0.3]) this.shootFeather(time, a + spread);
+            this.telegraph(() => {
+              const a = this.angleToPlayer();
+              for (const spread of [-0.3, 0, 0.3]) this.shootFeather(this.level.clock, a + spread);
+            });
           }
+          if (this.flaps > 0 && !this.telling && time > this.modeUntil - TELL_MS) this.anticipate();
           if (time > this.modeUntil) {
             if (this.flaps > 0) {
               this.flaps--;
               this.faceplayer();
+              if (this.telling) this.release();
               b.setVelocity(Phaser.Math.Clamp((p.x - this.x) * 1.1, -330, 330), -700);
               sfx.gobble();
             } else {
@@ -267,14 +427,28 @@ export class Crocodile extends Boss {
     super(level, x, y, 'bigcroc');
     this.body.setSize(160, 72).setOffset(20, 38);
     this.setHp(10);
-    this.setMode('intro', 1600);
+    this.setMode('intro', INTRO_MS);
+  }
+
+  protected roarSound(): void {
     sfx.roar();
   }
 
+  protected look(): string {
+    const m = this.mode;
+    return m === 'windup' || m === 'lunge' ? 'bigcroc-open' : m === 'tired' ? 'bigcroc-tired' : 'bigcroc';
+  }
+
+  protected ouchLook(): string {
+    return 'bigcroc-ouch';
+  }
+
+  protected defeatBits(): { key: string; n: number; tint?: number[] }[] {
+    return [{ key: 'tooth-bit', n: 10 }];
+  }
+
   protected onEnter(mode: string): void {
-    this.setTexture(
-      mode === 'windup' || mode === 'lunge' ? 'bigcroc-open' : mode === 'tired' ? 'bigcroc-tired' : 'bigcroc',
-    );
+    this.refresh();
     const p = this.level.player;
     if (mode === 'windup') {
       this.faceplayer();
@@ -305,6 +479,7 @@ export class Crocodile extends Boss {
       case 'windup':
         b.setVelocityX(0);
         this.setAngle(Math.sin(time * 0.05) * 4);
+        if (!this.telling && time > this.modeUntil - TELL_MS) this.anticipate();
         if (time > this.modeUntil) this.setMode('lunge', 1400);
         break;
       case 'lunge':
@@ -317,7 +492,16 @@ export class Crocodile extends Boss {
         break;
       case 'tired':
         b.setVelocityX(0);
-        if (this.restIsOver(time)) this.setMode(this.cycle % 2 === 0 ? 'summon' : 'hop', 1200);
+        if (this.restIsOver(time)) {
+          if (this.cycle % 2 === 0) this.setMode('summon', 1200);
+          else this.setMode('crouch', TELL_MS);
+        }
+        break;
+      case 'crouch':
+        // Wind-up before the hop.
+        b.setVelocityX(0);
+        if (!this.telling) this.anticipate();
+        if (time > this.modeUntil) this.setMode('hop', 1200);
         break;
       case 'summon':
         b.setVelocityX(0);
@@ -353,14 +537,25 @@ export class RoboShark extends Boss {
     this.body.setGravityY(-1000);
     this.cruiseY = y;
     this.setHp(10);
-    this.setMode('intro', 1600);
+    this.setMode('intro', INTRO_MS);
+  }
+
+  protected roarSound(): void {
     sfx.chomp();
   }
 
   /** Texture shows the current teeth: missing ones have been shot. */
-  private refresh(): void {
+  protected look(): string {
     const look = this.mode === 'aim' || this.mode === 'charge' ? 'open' : this.mode === 'tired' ? 'tired' : 'normal';
-    this.setTexture(`shark-${look}-${this.teeth}`);
+    return `shark-${look}-${this.teeth}`;
+  }
+
+  protected ouchLook(): string {
+    return 'shark-ouch';
+  }
+
+  protected defeatBits(): { key: string; n: number; tint?: number[] }[] {
+    return [{ key: 'tooth-bit', n: 10 }];
   }
 
   private shootTooth(time: number): void {
@@ -409,7 +604,7 @@ export class RoboShark extends Boss {
         b.setVelocity(this.dir * 120 * this.spd, (this.cruiseY - this.y) * 1.5 + bob);
         // Only shoots when facing the hero, so teeth come out of its mouth toward them.
         if (time > this.nextShot && this.teeth > 0 && Math.sign(this.level.player.x - this.x) === this.dir) {
-          this.shootTooth(time);
+          this.telegraph(() => this.shootTooth(this.level.clock));
           this.nextShot = time + this.shotGap(1100);
         }
         if (time > this.modeUntil) this.setMode('aim', 700);
@@ -417,6 +612,7 @@ export class RoboShark extends Boss {
       case 'aim':
         b.setVelocity(0, 0);
         this.setAngle(Math.sin(time * 0.05) * 5);
+        if (!this.telling && time > this.modeUntil - TELL_MS) this.anticipate();
         if (time > this.modeUntil) this.setMode('charge', 1500);
         break;
       case 'charge':
@@ -458,12 +654,29 @@ export class RoboSphinx extends Boss {
     super(level, x, y, 'sphinx');
     this.body.setSize(150, 96).setOffset(20, 44);
     this.setHp(12);
-    this.setMode('intro', 1600);
+    this.setMode('intro', INTRO_MS);
+  }
+
+  protected roarSound(): void {
     sfx.roar();
   }
 
+  protected look(): string {
+    const m = this.mode;
+    // The mouth opens while it fires.
+    return m === 'glow' ? 'sphinx-glow' : m === 'fire' ? 'sphinx-fire' : m === 'tired' ? 'sphinx-tired' : 'sphinx';
+  }
+
+  protected ouchLook(): string {
+    return 'sphinx-ouch';
+  }
+
+  protected defeatBits(): { key: string; n: number; tint?: number[] }[] {
+    return [{ key: 'rock-bit', n: 12 }];
+  }
+
   protected onEnter(mode: string): void {
-    this.setTexture(mode === 'glow' || mode === 'fire' ? 'sphinx-glow' : mode === 'tired' ? 'sphinx-tired' : 'sphinx');
+    this.refresh();
     const p = this.level.player;
     if (mode === 'glow') {
       this.faceplayer();
@@ -482,7 +695,6 @@ export class RoboSphinx extends Boss {
 
   protected think(time: number): void {
     const b = this.body;
-    const p = this.level.player;
     switch (this.mode) {
       case 'intro':
         b.setVelocityX(0);
@@ -501,12 +713,18 @@ export class RoboSphinx extends Boss {
         b.setVelocityX(0);
         if (this.shots > 0 && time > this.nextShot) {
           this.faceplayer();
-          this.level.fireProjectile('orb', this.x + this.dir * 39, this.y - 32, p.x, p.y, 230);
-          sfx.zap();
+          const gap = this.shotGap(450);
+          this.telegraph(() => {
+            const pl = this.level.player;
+            this.faceplayer();
+            this.level.fireProjectile('orb', this.x + this.dir * 39, this.y - 32, pl.x, pl.y, 230);
+            sfx.zap();
+          }, Math.min(TELL_MS, gap - 40));
           this.shots--;
-          this.nextShot = time + this.shotGap(450);
-        } else if (this.shots === 0 && time > this.nextShot) {
-          this.setMode('pounce');
+          this.nextShot = time + gap;
+        } else if (this.shots === 0 && time > this.nextShot && !this.telling) {
+          // Wind up, then pounce.
+          this.telegraph(() => this.setMode('pounce'));
         }
         break;
       case 'pounce':

@@ -2,6 +2,9 @@ import Phaser from 'phaser';
 import type { LevelScene } from '../scenes/LevelScene';
 import { sfx } from '../audio';
 
+/** How the freed animal leaves the screen once its robot shell pops off. */
+type Escape = 'hop' | 'fly' | 'swim';
+
 /**
  * Base class for small enemies. Call setup() after adding to a physics group,
  * because adding to a group resets body settings.
@@ -11,6 +14,14 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
   dead = false;
   walker = true;
   hp = 1;
+  /** The happy animal inside (texture `freed-<freed>`), or '' for none (mummies just unravel). */
+  protected freed = '';
+  protected escape: Escape = 'hop';
+  /** What flies off when it's beaten: metal plates, or bandages for mummies. */
+  protected shell: 'armor' | 'wrap' = 'armor';
+  /** Height (px) of the little walking bob, drawn only (the physics body doesn't move). */
+  protected bobAmp = 0;
+  private savedY = 0;
 
   constructor(
     readonly level: LevelScene,
@@ -21,6 +32,24 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
     super(level, x, y, texture);
     level.add.existing(this);
     this.setDepth(5);
+    level.events.on('prerender', this.beforeRender, this);
+    level.events.on('render', this.afterRender, this);
+    this.once('destroy', () => {
+      level.events.off('prerender', this.beforeRender, this);
+      level.events.off('render', this.afterRender, this);
+    });
+  }
+
+  /** The walk bob is applied only while drawing, then undone, so physics never sees it. */
+  private beforeRender(): void {
+    this.savedY = this.y;
+    if (this.bobAmp && !this.dead && this.body?.blocked.down) {
+      this.y -= Math.abs(Math.sin(this.level.clock / 120 + this.x * 0.01)) * this.bobAmp;
+    }
+  }
+
+  private afterRender(): void {
+    this.y = this.savedY;
   }
 
   abstract setup(): void;
@@ -50,16 +79,49 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.dead = true;
     this.body.setEnable(false);
     this.anims.stop();
-    this.level.puffs.explode(10, this.x, this.y);
-    this.level.stars.explode(5, this.x, this.y - 6);
-    this.level.tweens.add({
+    const lv = this.level;
+    // The robot shell pops off in bits, and the animal inside runs (or flies, or swims) home happy.
+    lv.puffs.explode(8, this.x, this.y);
+    lv.stars.explode(4, this.x, this.y - 6);
+    lv.debris(this.x, this.y - 4, this.shell);
+    this.freeAnimal();
+    lv.tweens.add({
       targets: this,
-      scaleY: 0.2,
-      scaleX: 1.3,
+      scale: 0,
       alpha: 0,
-      y: this.y + 8,
-      duration: 280,
+      duration: 140,
+      ease: 'Back.easeIn',
       onComplete: () => this.destroy(),
+    });
+  }
+
+  private freeAnimal(): void {
+    const lv = this.level;
+    const key = `freed-${this.freed}`;
+    if (!this.freed || !lv.textures.exists(key)) return;
+    // Run away from the hero.
+    const dir = this.x < lv.player.x ? -1 : 1;
+    const a = lv.add.image(this.x, this.y, key).setDepth(6).setFlipX(dir < 0);
+    const fade = { alpha: 0, delay: 1100, duration: 400, onComplete: () => a.destroy() };
+    if (this.escape === 'hop') {
+      lv.tweens.add({ targets: a, x: a.x + dir * 230, duration: 1500 });
+      lv.tweens.add({ targets: a, y: a.y - 18, duration: 170, yoyo: true, repeat: 4, ease: 'Quad.easeOut' });
+    } else {
+      const up = this.escape === 'fly' ? 240 : 150;
+      lv.tweens.add({ targets: a, x: a.x + dir * 260, y: a.y - up, duration: 1500, ease: 'Sine.easeIn' });
+      lv.tweens.add({ targets: a, angle: dir * -12, duration: 300 });
+    }
+    lv.tweens.add({ targets: a, ...fade });
+    // A little heart puff.
+    const heart = lv.add.image(this.x, this.y - 16, 'heart').setDepth(21).setScale(0.4);
+    lv.tweens.add({
+      targets: heart,
+      y: heart.y - 34,
+      scale: 0.75,
+      alpha: 0,
+      duration: 800,
+      ease: 'Sine.easeOut',
+      onComplete: () => heart.destroy(),
     });
   }
 }
@@ -67,6 +129,14 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
 // ---------------------------------------------------------------- walkers
 
 export type WalkerKind = 'croc' | 'croca' | 'crab' | 'mummy' | 'scarab';
+
+const WALKER_FREED: Record<WalkerKind, [string, Escape]> = {
+  croc: ['croc', 'hop'],
+  croca: ['croc', 'hop'],
+  crab: ['crab', 'hop'],
+  mummy: ['', 'hop'],
+  scarab: ['scarab', 'fly'],
+};
 
 interface WalkerSpec {
   anim: string;
@@ -99,6 +169,9 @@ export class Walker extends Enemy {
     this.spec = spec;
     this.speed = spec.speed * level.diff.enemySpeed;
     this.hp = spec.hp;
+    [this.freed, this.escape] = WALKER_FREED[kind];
+    if (kind === 'mummy') this.shell = 'wrap';
+    this.bobAmp = kind === 'scarab' ? 1.5 : 2.5;
   }
 
   setup(): void {
@@ -162,6 +235,8 @@ export class Flyer extends Enemy {
   ) {
     super(level, x, y, `${kind}-0`);
     this.walker = false;
+    this.freed = kind;
+    this.escape = kind === 'fish' ? 'swim' : 'fly';
   }
 
   setup(): void {
@@ -221,6 +296,8 @@ export class Jelly extends Enemy {
   constructor(level: LevelScene, x: number, y: number) {
     super(level, x, y, 'jelly-0');
     this.walker = false;
+    this.freed = 'jelly';
+    this.escape = 'swim';
   }
 
   setup(): void {
