@@ -22,6 +22,8 @@ export interface InputFrame {
   jumpHeld: boolean;
   jumpPressed: boolean;
   powerPressed: boolean;
+  /** Power button held down (Acorn keeps firing, Dog keeps digging). */
+  powerHeld: boolean;
   switchTo: HeroKind | null;
   cycle: boolean;
   pause: boolean;
@@ -69,6 +71,6 @@ export class Controls {
     const pause = JD(k.ESC) || JD(k.P) || touch.pause;
     touch.pause = false;
     const mute = JD(k.M);
-    return { left, right, jumpHeld, jumpPressed, powerPressed, switchTo, cycle, pause, mute };
+    return { left, right, jumpHeld, jumpPressed, powerPressed, powerHeld, switchTo, cycle, pause, mute };
   }
 }

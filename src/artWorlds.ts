@@ -359,7 +359,7 @@ function tilesWorld4(c: C): void {
 
 // ---------------------------------------------------------------- backgrounds
 
-function underwaterSky(c: C): void {
+export function underwaterSky(c: C): void {
   const g = c.createLinearGradient(0, 0, 0, 540);
   g.addColorStop(0, '#38bdf8');
   g.addColorStop(0.5, '#0284c7');
@@ -386,7 +386,7 @@ function underwaterSky(c: C): void {
   }
 }
 
-function underwaterFar(c: C): void {
+export function underwaterFar(c: C): void {
   const r = rng(41);
   c.fillStyle = 'rgba(30,64,175,0.55)';
   for (let x = 0; x < 960; x += 120) {
@@ -432,9 +432,6 @@ export function generateWorldArt(scene: Phaser.Scene): void {
 
   tex(scene, 'tiles3', 160, 32, tilesWorld3);
   tex(scene, 'tiles4', 160, 32, tilesWorld4);
-  tex(scene, 'sky3', 960, 540, underwaterSky);
-  tex(scene, 'far3', 960, 540, underwaterFar);
-  tex(scene, 'sky4', 960, 540, (c) => gradientSky(c, '#fb923c', '#fef3c7'));
 
   tex(scene, 'orb', 20, 20, (c) => {
     const g = c.createRadialGradient(10, 10, 1, 10, 10, 10);

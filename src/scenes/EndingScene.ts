@@ -36,8 +36,8 @@ export class EndingScene extends Phaser.Scene {
       this.tweens.add({ targets: s, angle: 360, duration: 900, repeat: -1, delay: i * 300, repeatDelay: 1200 });
     });
 
-    const prompt = this.add.text(GAME_W / 2, GAME_H - 30, 'Press SPACE or tap', textStyle(24)).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.3, duration: 600, yoyo: true, repeat: -1 });
+    const hand = this.add.image(GAME_W / 2, GAME_H - 44, 'tap-hand');
+    this.tweens.add({ targets: hand, y: GAME_H - 52, scale: 0.9, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     sfx.bigWin();
     // The boss song keeps going, quietly, until the ending tune takes over.
     duckMusic(true);

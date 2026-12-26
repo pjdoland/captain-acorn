@@ -16,9 +16,17 @@ const SWIM_MAX_UP = -200;
 const SINK_MAX = 140;
 /** Upward knockback is scaled down underwater, where gravity is much weaker. */
 const WATER_KNOCK_UP = 0.3;
+/** How far a jump can clip a ceiling corner, or miss a ledge top, and still be nudged through. */
+const CORNER_FORGIVE = 8;
+const LEDGE_FORGIVE = 10;
+/** Sneaking switches itself off this long after Cat has gone all the way through a laser. */
+const SNEAK_AUTO_OFF_MS = 1000;
 
 /**
  * The player. One physics body that changes "suit" between Captain Acorn, Robo Dog and Robo Cat.
+ *
+ * The physics sprite itself is never drawn. What you see is `look`, a separate image that copies its
+ * texture and position every frame, so it can squash and stretch without changing the hitbox.
  */
 export class Hero extends Phaser.Physics.Arcade.Sprite {
   declare body: Phaser.Physics.Arcade.Body;
@@ -26,8 +34,6 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   kind: HeroKind = 'acorn';
   /** Underwater levels: swimming, scuba gear, no jetpack. */
   underwater = false;
-  private nextBubble = 0;
-  private platformUntil = 0;
   facing = 1;
   hearts = 3;
   maxHearts = 3;
@@ -35,9 +41,20 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   sneaking = false;
   jetting = false;
   frozen = false;
-
   invulnUntil = 0;
+  /** Last spot the hero stood on solid ground (for the gentle pit rescue). */
+  lastSafe = { x: 0, y: 0 };
+  /** When Cat last touched a laser while sneaking. */
+  lastLaserTouch = 0;
+
+  readonly look: Phaser.GameObjects.Image;
+  private readonly badge: Phaser.GameObjects.Image;
+  private readonly squash = { x: 1, y: 1 };
+  private lookAlpha = 1;
+  private nextBubble = 0;
+  private platformUntil = 0;
   private knockUntil = 0;
+  private hurtPoseUntil = 0;
   private springing = false;
   private bounceGraceUntil = 0;
   private lastShot = 0;
@@ -45,6 +62,9 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   private lastGrounded = 0;
   private jumpBufferedAt = -1000;
   private airborneSince = 0;
+  private wasOnGround = true;
+  private prevVy = 0;
+  private prevVx = 0;
 
   constructor(
     readonly level: LevelScene,
@@ -64,6 +84,12 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.body.setMaxVelocity(500, 900);
     this.setCollideWorldBounds(true);
     this.setDepth(10);
+    this.setAlpha(0);
+    this.lastSafe = { x, y };
+    this.look = level.add.image(x, y + 24, this.texture.key).setOrigin(0.5, 1).setDepth(10);
+    this.badge = level.add.image(x, y - 40, 'shh').setDepth(11).setVisible(false);
+    level.events.on('postupdate', this.syncLook, this);
+    level.events.once('shutdown', () => level.events.off('postupdate', this.syncLook, this));
   }
 
   /** Texture prefix: scuba gear underwater. */
@@ -80,6 +106,11 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   /** Called each frame the hero stands on a platform object (like a seesaw), so it counts as ground. */
   standOnPlatform(): void {
     this.platformUntil = this.level.clock + 60;
+  }
+
+  /** Visible opacity (the physics sprite itself always stays invisible). */
+  setLookAlpha(a: number): void {
+    this.lookAlpha = a;
   }
 
   setKind(kind: HeroKind): void {
@@ -113,7 +144,10 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.lastGrounded = time;
       this.airborneSince = time;
       this.fuel = Math.min(100, this.fuel + FUEL_REGEN * s);
+      this.rememberSafeGround();
     }
+    if (onGround && !this.wasOnGround) this.landed();
+    this.forgiveCorners();
 
     // Run
     if (time > this.knockUntil) {
@@ -121,8 +155,11 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       const waterSlow = this.underwater ? 0.85 : 1;
       this.setVelocityX(dir * info.speed * waterSlow * (this.sneaking ? 0.65 : 1));
       if (dir !== 0) {
+        // A quick turn at speed kicks up a little dust.
+        if (onGround && dir !== this.facing && Math.abs(this.prevVx) > 150) this.level.landDust(this.x, b.bottom, 0.4);
         this.facing = dir;
         this.setFlipX(dir < 0);
+        if (!onGround) this.forgiveLedge(dir);
       }
     }
 
@@ -132,21 +169,135 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.jumpAndJet(time, s, inp, onGround);
     }
 
-    if (inp.powerPressed) this.usePower(time, inp.jumpHeld);
+    // Tap or hold: holding the button keeps Acorn firing and Dog digging (Cat's sneak is a toggle).
+    if (inp.powerPressed || (inp.powerHeld && this.kind !== 'cat')) this.usePower(time, inp.jumpHeld, inp.powerPressed);
 
-    // Animation
-    if (!onGround && !(this.underwater && Math.abs(b.velocity.x) > 5)) {
+    // Sneaking turns itself off a moment after Cat is through the laser.
+    if (this.sneaking && this.lastLaserTouch > 0 && time - this.lastLaserTouch > SNEAK_AUTO_OFF_MS) {
+      this.sneaking = false;
+      this.lastLaserTouch = 0;
+      sfx.sneak(false);
+    }
+
+    this.animate(time, onGround);
+    if (time < this.invulnUntil) this.lookAlpha = Math.floor(time / 80) % 2 ? 0.3 : 1;
+    else this.lookAlpha = this.sneaking ? 0.55 : 1;
+
+    this.wasOnGround = onGround;
+    this.prevVy = b.velocity.y;
+    this.prevVx = b.velocity.x;
+  }
+
+  private animate(time: number, onGround: boolean): void {
+    const b = this.body;
+    const moving = Math.abs(b.velocity.x) > 5;
+    if (time < this.hurtPoseUntil) {
       this.anims.stop();
-      this.setTexture(`${this.skin}-1`);
-    } else if (Math.abs(b.velocity.x) > 5) {
+      this.setTexture(`${this.skin}-hurt`);
+    } else if (!onGround && !(this.underwater && moving)) {
+      this.anims.stop();
+      this.setTexture(`${this.skin}-${b.velocity.y < -40 ? 'jump' : 'fall'}`);
+    } else if (moving) {
       this.anims.play(`${this.skin}-run`, true);
     } else {
       this.anims.stop();
       this.setTexture(`${this.skin}-0`);
     }
+  }
 
-    if (time < this.invulnUntil) this.setAlpha(Math.floor(time / 80) % 2 ? 0.3 : 1);
-    else this.setAlpha(this.sneaking ? 0.45 : 1);
+  /** Copies position, texture and facing onto the visible image, after physics has moved the body. */
+  private syncLook(): void {
+    const look = this.look;
+    if (!this.active) {
+      look.setVisible(false);
+      this.badge.setVisible(false);
+      return;
+    }
+    const time = this.level.clock;
+    // Cat tiptoes while sneaking: a small quick bob as she walks.
+    const tiptoe = this.sneaking && this.onGround && Math.abs(this.body.velocity.x) > 5 ? -Math.abs(Math.sin(time / 90)) * 3 : 0;
+    look
+      .setVisible(this.visible)
+      .setTexture(this.texture.key, this.frame.name)
+      .setFlipX(this.flipX)
+      .setPosition(this.x, this.y + 24 + tiptoe)
+      .setScale(this.squash.x, this.squash.y)
+      .setAngle(this.angle)
+      .setAlpha(this.lookAlpha);
+    this.badge
+      .setVisible(this.visible && this.sneaking)
+      .setPosition(this.x + this.facing * 10, this.y - 38 + Math.sin(time / 200) * 2);
+  }
+
+  /** Squash on landing (harder landings squash more), with a puff of dust. */
+  private landed(): void {
+    const k = Phaser.Math.Clamp(this.prevVy / 900, 0.25, 1);
+    this.setSquash(1 + 0.22 * k, 1 - 0.2 * k, 70, 120);
+    this.level.landDust(this.x, this.body.bottom, k);
+  }
+
+  private setSquash(sx: number, sy: number, inMs: number, outMs: number): void {
+    const tweens = this.level.tweens;
+    tweens.killTweensOf(this.squash);
+    this.squash.x = 1;
+    this.squash.y = 1;
+    tweens.chain({
+      targets: this.squash,
+      tweens: [
+        { x: sx, y: sy, duration: inMs, ease: 'Quad.easeOut' },
+        { x: 1, y: 1, duration: outMs, ease: 'Back.easeOut' },
+      ],
+    });
+  }
+
+  /**
+   * Remember where we last stood on solid ground with over a tile of floor on both sides,
+   * so a pit rescue doesn't drop the hero right back on the edge he fell from.
+   */
+  private rememberSafeGround(): void {
+    const b = this.body;
+    if (!b.blocked.down) return;
+    const L = this.level.layer;
+    const solidAt = (x: number) => !!L.getTileAtWorldXY(x, b.bottom + 4)?.collides;
+    if (solidAt(b.left - 40) && solidAt(b.left + 1) && solidAt(b.right - 1) && solidAt(b.right + 40)) {
+      this.lastSafe = { x: this.x, y: this.y - 4 };
+    }
+  }
+
+  /** Clipping a ceiling corner by a few pixels while rising slides you past it instead of stopping you. */
+  private forgiveCorners(): void {
+    const b = this.body;
+    if (!b.blocked.up || this.prevVy > -120) return;
+    const L = this.level.layer;
+    const solid = (t: Phaser.Tilemaps.Tile | null) => !!t && t.collideDown;
+    const lt = L.getTileAtWorldXY(b.left + 1, b.top - 2);
+    const rt = L.getTileAtWorldXY(b.right - 1, b.top - 2);
+    let shift = 0;
+    if (solid(lt) && !solid(rt)) shift = lt!.pixelX + lt!.width - b.left + 1;
+    else if (solid(rt) && !solid(lt)) shift = -(b.right - rt!.pixelX + 1);
+    if (shift !== 0 && Math.abs(shift) <= CORNER_FORGIVE + 1) {
+      this.x += shift;
+      b.velocity.y = this.prevVy;
+    }
+  }
+
+  /** Just missing a ledge's top while jumping toward it pops you up onto it. */
+  private forgiveLedge(dir: number): void {
+    const b = this.body;
+    if (!(dir > 0 ? b.blocked.right : b.blocked.left) || b.velocity.y < -200) return;
+    const L = this.level.layer;
+    const fx = dir > 0 ? b.right + 2 : b.left - 2;
+    const wall = L.getTileAtWorldXY(fx, b.bottom - 2);
+    if (!wall || !wall.collides || !wall.collideUp) return;
+    const ledgeTop = wall.pixelY;
+    const above = L.getTileAtWorldXY(fx, ledgeTop - 4);
+    const overhead = L.getTileAtWorldXY(fx, ledgeTop - b.height + 2);
+    const miss = b.bottom - ledgeTop;
+    if (miss > 0 && miss <= LEDGE_FORGIVE && !above?.collides && !overhead?.collides) {
+      this.y -= miss + 1;
+      this.x += dir * 3;
+      if (b.velocity.y > 0) b.velocity.y = 0;
+    }
   }
 
   /** Underwater: tap jump for a stroke, hold to keep rising, let go to sink slowly. */
@@ -156,6 +307,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       b.setVelocityY(SWIM_STROKE);
       sfx.swim();
       this.level.bubbles.explode(3, this.x + this.facing * 14, this.y - 8);
+      this.setSquash(0.9, 1.12, 80, 140);
     } else if (inp.jumpHeld && time > this.knockUntil && !this.springing) {
       b.velocity.y = Math.max(b.velocity.y - SWIM_RISE_ACCEL * s, SWIM_MAX_UP);
     }
@@ -178,6 +330,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.jumpBufferedAt = -1000;
       this.lastGrounded = -1000;
       this.airborneSince = time;
+      this.setSquash(0.86, 1.16, 80, 160);
       sfx.jump();
     }
     // Let go of jump early for a short hop
@@ -198,7 +351,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  private usePower(time: number, upHeld = false): void {
+  private usePower(time: number, upHeld = false, pressed = true): void {
     switch (this.kind) {
       case 'acorn':
         if (time - this.lastShot > 250) {
@@ -210,11 +363,12 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       case 'dog':
         if (time - this.lastDig > 180) {
           this.lastDig = time;
-          this.level.dig(this, upHeld);
+          this.level.dig(this, upHeld, pressed);
         }
         break;
       case 'cat':
         this.sneaking = !this.sneaking;
+        this.lastLaserTouch = 0;
         sfx.sneak(this.sneaking);
         break;
     }
@@ -225,9 +379,11 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     // Water slows everything down, so bounces are gentler underwater.
     this.setVelocityY(this.underwater ? vy * 0.6 : vy);
     this.springing = true;
+    this.platformUntil = 0;
     this.airborneSince = this.level.clock;
     // Right after a bounce the hero can still overlap the enemy it bounced on; don't count that as a hit.
     this.bounceGraceUntil = this.level.clock + 250;
+    this.setSquash(0.82, 1.2, 70, 180);
   }
 
   /** Returns true if the hit landed. */
@@ -238,9 +394,12 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.hearts--;
     this.invulnUntil = now + this.level.diff.invulnMs;
     this.knockUntil = now + 300;
+    this.hurtPoseUntil = now + 350;
     const dir = this.x < fromX ? -1 : 1;
     this.setVelocity(dir * 260, this.underwater ? -320 * WATER_KNOCK_UP : -320);
     sfx.hurt();
+    this.look.setTintFill(0xff6b6b);
+    this.level.time.delayedCall(120, () => this.look.clearTint());
     this.level.cameras.main.shake(120, 0.006);
     if (this.hearts <= 0) this.level.playerOutOfHearts();
     return true;
@@ -261,6 +420,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.setVisible(true);
     this.body.setEnable(true);
     this.springing = false;
+    this.wasOnGround = false;
     this.invulnUntil = this.level.clock + this.level.diff.invulnMs;
   }
 }

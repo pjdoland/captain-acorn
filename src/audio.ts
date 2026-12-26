@@ -4,6 +4,8 @@ import { loadSave, writeSave } from './save';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** One second of white noise, made once and reused by every noisy sound. */
+let noiseBuf: AudioBuffer | null = null;
 let muted = loadSave().muted;
 
 function getCtx(): AudioContext | null {
@@ -15,7 +17,18 @@ function getCtx(): AudioContext | null {
     ctx = new AC();
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 0.5;
-    master.connect(ctx.destination);
+    // A gentle limiter so stacked sounds (a boss fight over the music) never crackle.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -14;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 4;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.2;
+    master.connect(limiter);
+    limiter.connect(ctx.destination);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
   if (ctx.state === 'suspended') void ctx.resume();
   return ctx;
@@ -40,14 +53,11 @@ function tone(f0: number, f1: number, dur: number, type: OscillatorType = 'squar
 
 function noise(dur: number, vol = 0.2, freq = 1000, delay = 0) {
   const c = getCtx();
-  if (!c || !master || muted) return;
+  if (!c || !master || muted || !noiseBuf) return;
   const t = c.currentTime + delay;
-  const len = Math.max(1, Math.floor(c.sampleRate * dur));
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
   const src = c.createBufferSource();
-  src.buffer = buf;
+  src.buffer = noiseBuf;
+  src.loop = dur > 0.9;
   const filter = c.createBiquadFilter();
   filter.type = 'lowpass';
   filter.frequency.value = freq;
@@ -57,7 +67,9 @@ function noise(dur: number, vol = 0.2, freq = 1000, delay = 0) {
   src.connect(filter);
   filter.connect(g);
   g.connect(master);
-  src.start(t);
+  // Start somewhere random in the shared buffer so repeated sounds don't sound identical.
+  src.start(t, Math.random() * 0.5);
+  src.stop(t + dur + 0.05);
 }
 
 const seq = (notes: number[], step: number, dur: number, type: OscillatorType = 'square', vol = 0.12) =>
@@ -66,10 +78,34 @@ const seq = (notes: number[], step: number, dur: number, type: OscillatorType = 
 export const sfx = {
   jump: () => tone(320, 720, 0.14, 'square', 0.09),
   shoot: () => tone(900, 280, 0.1, 'square', 0.08),
-  chain: () => {
-    tone(988, 988, 0.07, 'square', 0.08);
-    tone(1319, 1319, 0.14, 'square', 0.08, 0.06);
+  /** Chain pickup. `streak` raises the pitch a scale step for each chain grabbed in quick succession. */
+  chain: (streak = 0) => {
+    const step = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19][Math.min(streak, 11)];
+    const k = Math.pow(2, step / 12);
+    tone(988 * k, 988 * k, 0.07, 'square', 0.08);
+    tone(1319 * k, 1319 * k, 0.14, 'square', 0.08, 0.06);
   },
+  /** The level's last chain. */
+  allChains: () => seq([784, 988, 1175, 1568, 1175, 1568, 2093], 0.08, 0.16, 'square', 0.1),
+  /** A secret found. */
+  secret: () => {
+    seq([1047, 1319, 1568, 2093, 2637], 0.06, 0.25, 'triangle', 0.12);
+    tone(2093, 4186, 0.5, 'sine', 0.05, 0.3);
+  },
+  /** Floated back up out of a pit. */
+  rescue: () => {
+    tone(300, 1200, 0.6, 'sine', 0.14);
+    seq([660, 880, 1100], 0.12, 0.1, 'triangle', 0.08);
+  },
+  /** A boss is dizzy: now's your chance. */
+  now: () => seq([1319, 1760, 2093], 0.07, 0.12, 'square', 0.09),
+  /** A level unlocks on the map. */
+  unlock: () => {
+    noise(0.12, 0.2, 3000);
+    seq([784, 1047, 1319], 0.08, 0.14, 'triangle', 0.12);
+  },
+  /** A whole new world opens. */
+  worldOpen: () => seq([523, 659, 784, 1047, 784, 1047, 1319], 0.11, 0.2, 'square', 0.1),
   heart: () => seq([523, 659, 784], 0.08, 0.12, 'triangle', 0.15),
   fuel: () => tone(300, 1200, 0.25, 'triangle', 0.12),
   stomp: () => tone(520, 110, 0.15, 'square', 0.13),
@@ -81,7 +117,6 @@ export const sfx = {
   checkpoint: () => seq([392, 523, 659, 784], 0.07, 0.12, 'square', 0.1),
   zap: () => tone(1400, 180, 0.14, 'sawtooth', 0.07),
   boing: () => tone(180, 820, 0.28, 'sine', 0.25),
-  jet: () => noise(0.09, 0.05, 1800),
   fall: () => tone(800, 90, 0.55, 'triangle', 0.14),
   oops: () => seq([440, 330, 247], 0.13, 0.15, 'triangle', 0.15),
   select: () => tone(660, 990, 0.08, 'square', 0.08),
@@ -131,6 +166,39 @@ export const sfx = {
  * Call from inside a tap or key press. Resumes the audio context and plays a silent sound,
  * which some browsers (older iPad Safari) need before they will play anything.
  */
+let jetLoop: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+
+/** Jetpack roar: one looping, filtered noise that fades in while flying and out when it stops. */
+export function setJetSound(on: boolean): void {
+  const c = ctx;
+  if (!c || !master || !noiseBuf) return;
+  if (on && !jetLoop && !muted) {
+    const src = c.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const filter = c.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1400;
+    filter.Q.value = 0.8;
+    const gain = c.createGain();
+    gain.gain.setValueAtTime(0.0001, c.currentTime);
+    gain.gain.linearRampToValueAtTime(0.06, c.currentTime + 0.08);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    src.start();
+    jetLoop = { src, gain };
+  } else if (!on && jetLoop) {
+    const { src, gain } = jetLoop;
+    const t = c.currentTime;
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setValueAtTime(gain.gain.value, t);
+    gain.gain.linearRampToValueAtTime(0.0001, t + 0.12);
+    src.stop(t + 0.15);
+    jetLoop = null;
+  }
+}
+
 export function unlockAudio(): void {
   const c = getCtx();
   if (!c || c.state === 'running') return;

@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import {
   type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, cloud, drawTree, drawPalm, ribbonPath, groundShadow,
-  dirtTile, roundRectPath,
+  dirtTile, roundRectPath, gradientSky,
 } from './draw';
+import { underwaterSky, underwaterFar } from './artWorlds';
 
 /*
  * Background art: parallax layers for every theme (see backdrop.ts for how they are stacked), the
@@ -1438,29 +1439,41 @@ function seesawBase(c: C): void {
 
 // ---------------------------------------------------------------- entry point
 
-/** Registers the background, shipwreck tile and seesaw textures. Runs first so these keys win. */
+/** Registers the shipwreck tiles and the seesaw. (Backgrounds are drawn on demand: see BACKDROP_ART.) */
 export function generateSceneArt(scene: Phaser.Scene): void {
-  tex(scene, 'clouds', WIDE, 260, cloudsLayer);
-  tex(scene, 'far1', 960, 540, cityFar);
-  tex(scene, 'mid1', WIDE, 540, cityMid);
-  tex(scene, 'near1', WIDE, 540, cityNear);
-  tex(scene, 'far2', 960, 540, playgroundFar);
-  tex(scene, 'mid2', WIDE, 540, playgroundMid);
-  tex(scene, 'near2', 2880, 540, playgroundNear);
-  tex(scene, 'mid3', WIDE, 540, reefMid);
-  tex(scene, 'near3', WIDE, 540, reefNear);
-  tex(scene, 'far4', 960, 540, desertFar);
-  tex(scene, 'mid4', WIDE, 540, desertMid);
-  tex(scene, 'near4', WIDE, 540, desertNear);
-  tex(scene, 'skytomb', 960, 540, tombSky);
-  tex(scene, 'fartomb', 960, 540, tombFar);
-  tex(scene, 'midtomb', WIDE, 540, tombMid);
-  tex(scene, 'neartomb', WIDE, 540, tombNear);
-  tex(scene, 'skyship', 960, 540, shipSky);
-  tex(scene, 'farship', 960, 540, shipFar);
-  tex(scene, 'midship', WIDE, 540, shipMid);
-  tex(scene, 'nearship', WIDE, 540, shipNear);
   tex(scene, 'tilesship', 160, 32, tilesShip);
   tex(scene, 'seesaw-plank', 164, 30, seesawPlank);
   tex(scene, 'seesaw-base', 44, 36, seesawBase);
 }
+
+/**
+ * Every background texture: [width, height, draw]. They are big (a near layer is up to 2880x540), so
+ * backdrop.ts draws only the ones the current world needs and frees the rest.
+ */
+export const BACKDROP_ART: Record<string, [number, number, (c: C) => void]> = {
+  clouds: [WIDE, 260, cloudsLayer],
+  sky1: [960, 540, (c) => gradientSky(c, '#38bdf8', '#e0f2fe')],
+  far1: [960, 540, cityFar],
+  mid1: [WIDE, 540, cityMid],
+  near1: [WIDE, 540, cityNear],
+  sky2: [960, 540, (c) => gradientSky(c, '#7dd3fc', '#fef9c3')],
+  far2: [960, 540, playgroundFar],
+  mid2: [WIDE, 540, playgroundMid],
+  near2: [2880, 540, playgroundNear],
+  sky3: [960, 540, underwaterSky],
+  far3: [960, 540, underwaterFar],
+  mid3: [WIDE, 540, reefMid],
+  near3: [WIDE, 540, reefNear],
+  sky4: [960, 540, (c) => gradientSky(c, '#fb923c', '#fef3c7')],
+  far4: [960, 540, desertFar],
+  mid4: [WIDE, 540, desertMid],
+  near4: [WIDE, 540, desertNear],
+  skytomb: [960, 540, tombSky],
+  fartomb: [960, 540, tombFar],
+  midtomb: [WIDE, 540, tombMid],
+  neartomb: [WIDE, 540, tombNear],
+  skyship: [960, 540, shipSky],
+  farship: [960, 540, shipFar],
+  midship: [WIDE, 540, shipMid],
+  nearship: [WIDE, 540, shipNear],
+};

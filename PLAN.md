@@ -71,7 +71,12 @@ Enemies: mummies (the first stomp unwraps them), scarab beetles, robo vultures.
 - **3 hearts.** Getting bumped loses one heart.
 - **No game over.** Losing all hearts restarts at the last checkpoint with full hearts. Infinite tries.
 - **Checkpoints** every short section (flag poles or acorn trees).
-- Falling off the screen costs a heart and returns you to the checkpoint.
+- Falling into a pit (Easy): a bubble floats you back to the last solid ground, no heart lost. (Medium and Hard: it costs a heart and returns you to the checkpoint.)
+- Lasers (Easy) only push you back; on Medium and Hard they also cost a heart.
+- Pushing against something only another hero can pass for about 2 seconds makes that hero's icon bounce, glow and call out.
+- Every level has one optional secret (a gem and bonus chains) behind a hero power, hinted by a twinkle. Found secrets show a gem on the map.
+- Collecting every chain in a level shows a crown on the map; a world with every level perfect gets a gold star.
+- The first 15 tiles of every level are free of enemies.
 - Short levels (1 to 3 minutes each).
 
 ### Difficulty
@@ -88,6 +93,9 @@ Chosen with the button at the top left of the world map (or Tab). Easy is the ru
 | Safe time after a hit | 1.5 s | 1.3 s | 1.0 s |
 | Checkpoints refill hearts | yes | yes | no |
 | Out of hearts | last checkpoint | last checkpoint | start of the level |
+| Lasers cost a heart | no | yes | yes |
+| Falling in a pit | float back, no heart lost | lose a heart, back to checkpoint | lose a heart, back to checkpoint |
+| Chain magnet reach | 56 px | 40 px | 40 px |
 
 ## Look and Sound
 

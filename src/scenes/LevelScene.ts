@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { playMusic, duckMusic, levelSongId } from '../music';
+import { playMusic, duckMusic, stopMusic, levelSongId } from '../music';
 import { TILE, GAME_W, GAME_H, textStyle } from '../constants';
 import { LEVELS, BOSS_CHAINS, chainCount, type LevelDef, type WorldId } from '../levels';
 import { Hero } from '../entities/Hero';
@@ -7,8 +7,8 @@ import { Enemy, Walker, Flyer, Jelly, type WalkerKind, type FlyerKind } from '..
 import { Boss, RobotTurkey, Crocodile, RoboShark, RoboSphinx } from '../entities/Bosses';
 import { Controls, resetTouch } from '../controls';
 import { HERO_KINDS, type HeroKind } from '../heroes';
-import { sfx, toggleMute } from '../audio';
-import { recordLevel } from '../save';
+import { sfx, toggleMute, setJetSound } from '../audio';
+import { recordLevel, type LevelResult } from '../save';
 import { addBackdrop, backdropKey, scrollBackdrop, type LiveLayer } from '../backdrop';
 import { Seesaw } from '../entities/Seesaw';
 import { difficultySettings, type DifficultySettings } from '../difficulty';
@@ -42,6 +42,9 @@ export class LevelScene extends Phaser.Scene {
   /** Settings for the chosen difficulty, read when the level starts. */
   diff: DifficultySettings = difficultySettings();
 
+  /** Secret gem collected this run. */
+  secretFound = false;
+
   puffs!: Emitter;
   sparks!: Emitter;
   stars!: Emitter;
@@ -49,6 +52,18 @@ export class LevelScene extends Phaser.Scene {
   private dirt!: Emitter;
   private rocks!: Emitter;
   private flames!: Emitter;
+  private dust!: Emitter;
+  private armorBits!: Emitter;
+  private wrapBits!: Emitter;
+  /** Soft shadows under the hero and enemies (and fixed ones under pickups). */
+  private shadows = new Map<Phaser.GameObjects.GameObject, Phaser.GameObjects.Image>();
+  private chainStreak = 0;
+  private lastChainAt = -1000;
+  /** For the wrong-hero nudge: how long the hero has been pushing against an obstacle, and which hero it needs. */
+  private stuckFor = 0;
+  private stuckNeeds: HeroKind | null = null;
+  private lastLaserPush = -1000;
+  private rescuing = false;
 
   private acorns!: Phaser.Physics.Arcade.Group;
   /** Boss projectiles: they hurt the hero and break on walls. */
@@ -65,10 +80,10 @@ export class LevelScene extends Phaser.Scene {
   private worldH = 0;
   private respawn = { x: 0, y: 0 };
   private startPoint = { x: 0, y: 0 };
-  private nextJetSound = 0;
   private nextZap = 0;
   private startKind: HeroKind = 'acorn';
   private pendingExits: { x: number; floor: number }[] = [];
+  private result: LevelResult = { newBest: false, unlockedNew: false };
 
   constructor() {
     super('Level');
@@ -82,6 +97,14 @@ export class LevelScene extends Phaser.Scene {
     this.chainsGot = 0;
     this.chainsTotal = 0;
     this.finished = false;
+    this.secretFound = false;
+    this.shadows = new Map();
+    this.chainStreak = 0;
+    this.lastChainAt = -1000;
+    this.stuckFor = 0;
+    this.stuckNeeds = null;
+    this.lastLaserPush = -1000;
+    this.rescuing = false;
     this.boss = undefined;
     this.bg = [];
     this.seesaws = [];
@@ -121,11 +144,18 @@ export class LevelScene extends Phaser.Scene {
 
     this.controls = new Controls(this);
     this.events.on('resume', this.onResume, this);
+    // Switching tabs or putting the tablet to sleep pauses the game, with no buttons left held down.
+    this.game.events.on(Phaser.Core.Events.HIDDEN, this.onHidden, this);
+    this.events.on('postupdate', this.updateShadows, this);
     this.events.once('shutdown', () => {
       this.events.off('resume', this.onResume, this);
+      this.events.off('postupdate', this.updateShadows, this);
+      this.game.events.off(Phaser.Core.Events.HIDDEN, this.onHidden, this);
+      setJetSound(false);
       this.scene.stop('Hud');
       resetTouch();
     });
+    this.addShadow(this.player, 1);
 
     this.banner(`${this.def.id}  ${this.def.name}`, 1800);
     if (this.boss) this.time.delayedCall(400, () => this.boss && this.banner(this.boss.bossName.toUpperCase() + '!', 1400, 200));
@@ -189,6 +219,16 @@ export class LevelScene extends Phaser.Scene {
     this.bubbles = this.add
       .particles(0, 0, 'bubble', { ...base, lifespan: 1400, speedY: { min: -90, max: -50 }, speedX: { min: -15, max: 15 }, scale: { start: 0.8, end: 1.3 }, alpha: { start: 0.9, end: 0 } })
       .setDepth(20);
+    const dustTint: Record<WorldId, number> = { 1: 0xe2e8f0, 2: 0xd6b27a, 3: 0xfef3c7, 4: 0xfde68a };
+    this.dust = this.add
+      .particles(0, 0, 'puff', { ...base, lifespan: 380, speedX: { min: -90, max: 90 }, speedY: { min: -50, max: -10 }, scale: { start: 0.7, end: 0 }, alpha: { start: 0.8, end: 0 }, tint: dustTint[this.def.world] })
+      .setDepth(9);
+    this.armorBits = this.add
+      .particles(0, 0, 'plate-bit', { ...base, lifespan: 700, speed: { min: 120, max: 240 }, angle: { min: 200, max: 340 }, gravityY: 900, rotate: { min: 0, max: 360 } })
+      .setDepth(20);
+    this.wrapBits = this.add
+      .particles(0, 0, 'wrap-bit', { ...base, lifespan: 800, speed: { min: 90, max: 200 }, angle: { min: 200, max: 340 }, gravityY: 600, rotate: { min: 0, max: 360 } })
+      .setDepth(20);
     this.flames = this.add
       .particles(0, 0, 'puff', { ...base, lifespan: 260, speedY: { min: 90, max: 170 }, speedX: { min: -25, max: 25 }, scale: { start: 0.8, end: 0 }, tint: [0xf97316, 0xfacc15, 0xef4444] })
       .setDepth(9);
@@ -207,13 +247,23 @@ export class LevelScene extends Phaser.Scene {
             break;
           case 'c':
           case 'h':
-          case 'f': {
-            const key = ch === 'c' ? 'chain' : ch === 'h' ? 'heart' : 'fuel';
+          case 'f':
+          case 'G': {
+            const key = ch === 'c' ? 'chain' : ch === 'h' ? 'heart' : ch === 'f' ? 'fuel' : 'gem';
             const item = this.pickups.create(px, py, key) as Sprite;
             item.setData('type', key).setDepth(4);
             this.tweens.add({ targets: item, y: py - 5, duration: 700 + (x % 3) * 90, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+            if (ch === 'G') {
+              this.tweens.add({ targets: item, angle: { from: -8, to: 8 }, duration: 900, yoyo: true, repeat: -1 });
+              this.twinkle(px, py - 4);
+            }
+            const shadow = this.addFixedShadow(px, py);
+            if (shadow) item.setData('shadow', shadow);
             break;
           }
+          case '*':
+            this.twinkle(px, py);
+            break;
           case 'C': {
             const flag = this.add.image(px, floor - 32, 'flag-off').setDepth(3);
             // The trigger is a tall column so flying over the flag still counts.
@@ -273,6 +323,67 @@ export class LevelScene extends Phaser.Scene {
     }
   }
 
+  /** A twinkling star that hints a secret is near. */
+  private twinkle(x: number, y: number): void {
+    const t = this.add.image(x, y, 'twinkle').setDepth(5).setScale(0.4).setAlpha(0.2);
+    this.tweens.add({ targets: t, scale: 1, alpha: 1, angle: 90, duration: 700, yoyo: true, repeat: -1, repeatDelay: 500, delay: (x % 5) * 140 });
+  }
+
+  // ------------------------------------------------------------ shadows
+
+  /** A shadow that follows an object and sits on the ground below it. */
+  addShadow(obj: Phaser.GameObjects.GameObject, scale: number): void {
+    this.shadows.set(obj, this.add.image(0, 0, 'shadow').setDepth(3).setScale(scale).setData('base', scale));
+  }
+
+  /** A fixed shadow on the ground below a floating pickup (removed when the pickup is). */
+  private addFixedShadow(x: number, y: number): Phaser.GameObjects.Image | null {
+    const ground = this.groundBelow(x, y, 4);
+    return ground === null ? null : this.add.image(x, ground, 'shadow').setDepth(3).setScale(0.45);
+  }
+
+  private dropShadowOf(item: Sprite): void {
+    (item.getData('shadow') as Phaser.GameObjects.Image | undefined)?.destroy();
+    item.setData('shadow', undefined);
+  }
+
+  /** The y of the first solid tile top below (x, y), searching at most `tiles` tiles down. */
+  private groundBelow(x: number, y: number, tiles: number): number | null {
+    const startRow = this.layer.worldToTileY(y);
+    const col = this.layer.worldToTileX(x);
+    for (let r = startRow; r <= startRow + tiles && r < this.layer.layer.height; r++) {
+      const t = this.layer.getTileAt(col, r);
+      if (t && t.collideUp) return r * TILE;
+    }
+    return null;
+  }
+
+  private updateShadows(): void {
+    for (const [obj, shadow] of this.shadows) {
+      const o = obj as Phaser.Physics.Arcade.Sprite;
+      if (!o.active || !o.body) {
+        shadow.destroy();
+        this.shadows.delete(obj);
+        continue;
+      }
+      const body = o.body as Phaser.Physics.Arcade.Body;
+      const ground = this.groundBelow(o.x, body.bottom - 2, 6);
+      if (ground === null || !o.visible || (o instanceof Enemy && o.dead)) {
+        shadow.setVisible(false);
+        continue;
+      }
+      const height = Math.max(0, ground - body.bottom);
+      const k = Phaser.Math.Clamp(1 - height / 220, 0.35, 1) * (shadow.getData('base') as number);
+      shadow.setVisible(true).setPosition(o.x, ground).setScale(k).setAlpha(Phaser.Math.Clamp(1 - height / 260, 0.3, 1));
+    }
+  }
+
+  /** A small puff of dust at the hero's feet (bubbles underwater). */
+  landDust(x: number, y: number, strength: number): void {
+    if (this.def.water) this.bubbles.explode(Math.round(2 + strength * 3), x, y - 4);
+    else this.dust.explode(Math.round(3 + strength * 6), x, y - 2);
+  }
+
   private createSign(x: number, floor: number, kind: HeroKind): void {
     this.add.image(x, floor - 25, 'sign').setDepth(1);
     const face = this.add.image(x, floor - 33, `${kind}-0`).setScale(0.6).setDepth(1);
@@ -306,6 +417,12 @@ export class LevelScene extends Phaser.Scene {
   private addEnemy(e: Enemy): void {
     this.enemies.add(e);
     e.setup();
+    this.addShadow(e, e.walker ? 0.8 : 0.6);
+  }
+
+  /** Bits flying off when an armored croc loses its armor or a mummy unwraps. */
+  debris(x: number, y: number, kind: 'armor' | 'wrap'): void {
+    (kind === 'armor' ? this.armorBits : this.wrapBits).explode(7, x, y);
   }
 
   private createExit(x: number, floor: number): void {
@@ -386,6 +503,7 @@ export class LevelScene extends Phaser.Scene {
     const inp = this.controls.read();
     if (inp.mute) toggleMute();
     if (inp.pause) {
+      setJetSound(false);
       this.scene.launch('Pause');
       this.scene.pause();
       return;
@@ -395,14 +513,109 @@ export class LevelScene extends Phaser.Scene {
     if (switchTo) this.player.setKind(switchTo);
 
     this.player.tick(time, delta, inp);
-    if (this.player.jetting) {
-      this.flames.explode(2, this.player.x - this.player.facing * 13, this.player.y + 16);
-      if (time > this.nextJetSound) {
-        sfx.jet();
-        this.nextJetSound = time + 90;
+    if (this.player.jetting) this.flames.explode(2, this.player.x - this.player.facing * 13, this.player.y + 16);
+    setJetSound(this.player.jetting);
+    if (!this.player.frozen && !this.rescuing && this.player.y > this.worldH + 60) this.playerFell();
+    this.pullChains();
+    this.checkStuck(delta, inp.left, inp.right);
+  }
+
+  /** Chains close to the hero drift in toward him. */
+  private pullChains(): void {
+    const p = this.player;
+    if (p.frozen) return;
+    const r = this.diff.magnetRadius;
+    for (const group of [this.pickups, this.burst]) {
+      for (const obj of group.getChildren()) {
+        const c = obj as Sprite;
+        if (!c.active || c.getData('type') !== 'chain') continue;
+        const dx = p.x - c.x;
+        const dy = p.y - c.y;
+        if (dx * dx + dy * dy > r * r || !this.clearBetween(p.x, p.y, c.x, c.y)) continue;
+        if (!c.getData('pulled')) {
+          c.setData('pulled', true);
+          this.tweens.killTweensOf(c);
+          this.dropShadowOf(c);
+        }
+        c.x += dx * 0.25;
+        c.y += dy * 0.25;
       }
     }
-    if (!this.player.frozen && this.player.y > this.worldH + 60) this.playerFell();
+  }
+
+  /** True if no solid tile or laser lies on the straight line between two points. */
+  private clearBetween(x0: number, y0: number, x1: number, y1: number): boolean {
+    for (let i = 1; i < 6; i++) {
+      const t = this.layer.getTileAtWorldXY(x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6);
+      if (t?.collides && t.index !== T_PLATFORM) return false;
+    }
+    for (const obj of this.lasers.getChildren()) {
+      const z = obj as Phaser.GameObjects.Zone;
+      const between = (z.x - x0) * (z.x - x1) <= 0;
+      const top = z.y - z.height / 2;
+      if (between && Math.max(y0, y1) >= top && Math.min(y0, y1) <= top + z.height) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Wrong-hero nudge: after about 2 seconds of pushing against something only another hero can pass
+   * (dirt for Dog, cracked rock for Acorn, a laser for Cat, a wall too tall to jump for Acorn's
+   * jetpack), the HUD shows which hero to switch to.
+   */
+  private checkStuck(delta: number, left: boolean, right: boolean): void {
+    const p = this.player;
+    const dir = (right ? 1 : 0) - (left ? 1 : 0);
+    const needs = dir !== 0 && !p.frozen ? this.heroNeeded(dir) : null;
+    if (!needs || needs === p.kind) {
+      this.stuckFor = Math.min(this.stuckFor, 0) + (this.stuckFor < 0 ? delta : 0);
+      this.stuckNeeds = null;
+      return;
+    }
+    if (needs !== this.stuckNeeds) {
+      this.stuckNeeds = needs;
+      this.stuckFor = Math.max(this.stuckFor, 0);
+    }
+    this.stuckFor += delta;
+    if (this.stuckFor > 2000) {
+      this.events.emit('nudge', needs);
+      this.stuckFor = -4000;
+    }
+  }
+
+  private heroNeeded(dir: number): HeroKind | null {
+    const p = this.player;
+    const b = p.body;
+    // A laser keeps pushing the hero back, so remember it for a full push-and-walk-back cycle.
+    if (this.clock - this.lastLaserPush < 1000) return 'cat';
+    if (!(dir > 0 ? b.blocked.right : b.blocked.left)) return null;
+    const fx = dir > 0 ? b.right + 4 : b.left - 4;
+    const L = this.layer;
+    for (const y of [b.bottom - 4, b.top + 6]) {
+      const t = L.getTileAtWorldXY(fx, y);
+      if (t?.index === T_DIRT) return 'dog';
+      if (t?.index === T_CRACKED) return 'acorn';
+    }
+    // A wall too tall to jump (4+ tiles above the feet) with open space on top: Acorn's jetpack.
+    if (!this.def.water && p.onGround) {
+      const col = L.worldToTileX(fx);
+      let row = L.worldToTileY(b.bottom - 4);
+      let height = 0;
+      while (row >= 0 && L.getTileAt(col, row)?.collides) {
+        height++;
+        row--;
+      }
+      if (height >= 4 && row >= 0) return 'acorn';
+    }
+    return null;
+  }
+
+  private onHidden(): void {
+    if (this.finished || !this.scene.isActive()) return;
+    resetTouch();
+    setJetSound(false);
+    this.scene.launch('Pause');
+    this.scene.pause();
   }
 
   private onResume(): void {
@@ -462,15 +675,27 @@ export class LevelScene extends Phaser.Scene {
     const p = this.player;
     if (type === 'chain') {
       this.chainsGot++;
-      sfx.chain();
+      // Quick pickups climb the scale; the last chain in the level gets a fanfare.
+      this.chainStreak = this.clock - this.lastChainAt < 1000 ? this.chainStreak + 1 : 0;
+      this.lastChainAt = this.clock;
+      if (this.chainsGot === this.chainsTotal) sfx.allChains();
+      else sfx.chain(this.chainStreak);
     } else if (type === 'heart') {
       p.hearts = Math.min(p.maxHearts, p.hearts + 1);
       sfx.heart();
     } else if (type === 'fuel') {
       p.fuel = 100;
       sfx.fuel();
+    } else if (type === 'gem') {
+      this.secretFound = true;
+      sfx.secret();
+      this.banner('SECRET!', 1100, 40);
     }
-    this.sparks.explode(8, item.x, item.y);
+    // The HUD flies a copy of the item up to its counter.
+    const cam = this.cameras.main;
+    this.events.emit('collect', type, item.x - cam.scrollX, item.y - cam.scrollY);
+    this.sparks.explode(type === 'gem' ? 24 : 8, item.x, item.y);
+    this.dropShadowOf(item);
     item.destroy();
   }
 
@@ -487,8 +712,14 @@ export class LevelScene extends Phaser.Scene {
 
   /** Lasers (and underwater electric barriers) hurt and push back anyone but a sneaking Cat. */
   private onLaser(zone: Phaser.GameObjects.Zone): void {
-    if (this.player.sneaking || this.player.frozen) return;
-    if (!this.player.hurt(zone.x)) this.player.pushBack(zone.x);
+    if (this.player.frozen) return;
+    if (this.player.sneaking) {
+      this.player.lastLaserTouch = this.clock;
+      return;
+    }
+    this.lastLaserPush = this.clock;
+    // On Easy lasers only push back; on Medium and Hard they also cost a heart.
+    if (!this.diff.lasersHurt || !this.player.hurt(zone.x)) this.player.pushBack(zone.x);
     const now = this.clock;
     if (now > this.nextZap) {
       sfx.zap();
@@ -503,6 +734,7 @@ export class LevelScene extends Phaser.Scene {
     // for static bodies). Requiring both sides rules out stray flags from overlap-only objects.
     if (!p.body.touching.down || !(t.body as Phaser.Physics.Arcade.StaticBody).touching.up) return;
     p.bounce(-880);
+    this.landDust(p.x, p.body.bottom, 0.8);
     sfx.boing();
     this.tweens.add({ targets: t, scaleY: 0.6, duration: 80, yoyo: true });
   }
@@ -546,7 +778,7 @@ export class LevelScene extends Phaser.Scene {
    * Robo Dog digs dirt: in front first, then above his head, then below his feet.
    * Holding Up (or the jump button) digs upward first.
    */
-  dig(hero: Hero, preferUp = false): void {
+  dig(hero: Hero, preferUp = false, pressed = true): void {
     const L = this.layer;
     const b = hero.body;
     const fx = L.worldToTileX(hero.x + hero.facing * 26);
@@ -580,7 +812,8 @@ export class LevelScene extends Phaser.Scene {
     if (dug) {
       sfx.dig();
       this.cameras.main.shake(80, 0.004);
-    } else {
+    } else if (pressed) {
+      // Only a fresh press barks at nothing; holding the button stays quiet.
       sfx.bark();
     }
   }
@@ -649,6 +882,9 @@ export class LevelScene extends Phaser.Scene {
 
   onBossDefeated(x: number, y: number): void {
     for (const e of [...this.enemies.getChildren()]) (e as Enemy).die();
+    // The boss song stops, and a short cheerful version of the world's theme plays instead.
+    stopMusic(0.4);
+    this.time.delayedCall(1000, () => playMusic(`win-${this.def.world}`));
     for (let i = 0; i < BOSS_CHAINS; i++) {
       const c = this.burst.create(x, y - 30, 'chain') as Sprite;
       c.setData('type', 'chain').setDepth(8);
@@ -665,10 +901,39 @@ export class LevelScene extends Phaser.Scene {
   // ------------------------------------------------------------ player life
 
   private playerFell(): void {
+    if (this.diff.pitRescue) {
+      this.rescueFromPit();
+      return;
+    }
     sfx.fall();
     this.player.hearts--;
     if (this.player.hearts <= 0) this.playerOutOfHearts();
     else this.respawnPlayer();
+  }
+
+  /** Easy: a bubble floats the hero back up to the last ground he stood on. No heart lost. */
+  private rescueFromPit(): void {
+    const p = this.player;
+    const safe = p.lastSafe;
+    this.rescuing = true;
+    p.frozen = true;
+    p.body.setEnable(false);
+    p.setVelocity(0, 0);
+    p.setPosition(safe.x, this.worldH - 10);
+    const bubble = this.add.image(p.x, p.y, 'rescue-bubble').setDepth(11).setScale(0.8);
+    sfx.rescue();
+    this.tweens.add({
+      targets: [p, bubble],
+      y: safe.y - 30,
+      duration: 900,
+      ease: 'Sine.easeOut',
+      onComplete: () => {
+        this.bubbles.explode(12, p.x, p.y);
+        bubble.destroy();
+        p.revive(safe.x, safe.y - 30);
+        this.rescuing = false;
+      },
+    });
   }
 
   playerOutOfHearts(): void {
@@ -704,12 +969,13 @@ export class LevelScene extends Phaser.Scene {
     const p = this.player;
     p.frozen = true;
     p.setVelocity(0, 0);
-    p.setAlpha(1);
+    p.setLookAlpha(1);
+    setJetSound(false);
     // Keep the music going, just quieter under the victory jingle.
     duckMusic(true);
     this.time.delayedCall(1600, () => duckMusic(false));
     sfx.win();
-    recordLevel(this.levelIndex, this.def.id, this.chainsGot);
+    this.result = recordLevel(this.levelIndex, this.def.id, this.chainsGot, this.secretFound);
     this.sparks.explode(40, p.x, p.y);
     this.tweens.add({ targets: p, y: p.y - 30, duration: 220, yoyo: true, repeat: 3, ease: 'Quad.easeOut', onRepeat: () => p.setFlipX(!p.flipX) });
     this.time.delayedCall(900, () => this.showComplete());
@@ -718,15 +984,29 @@ export class LevelScene extends Phaser.Scene {
   private showComplete(): void {
     this.scene.stop('Hud');
     const panel = this.add.container(GAME_W / 2, GAME_H / 2).setScrollFactor(0).setDepth(200);
-    const bg = this.add.rectangle(0, 0, 560, 300, 0x1e293b, 0.88).setStrokeStyle(6, 0xfacc15);
+    const bg = this.add.rectangle(0, 0, 560, 300, 0x1e293b, 0.96).setStrokeStyle(6, 0xfacc15);
     const title = this.add.text(0, -100, 'Great Job!', textStyle(56, '#facc15')).setOrigin(0.5);
     const chain = this.add.image(-70, 0, 'chain').setScale(2);
     const count = this.add.text(-30, 0, `${this.chainsGot} / ${this.chainsTotal}`, textStyle(44)).setOrigin(0, 0.5);
-    const hint = this.add.text(0, 100, 'Press SPACE or tap', textStyle(26, '#e2e8f0')).setOrigin(0.5);
-    panel.add([bg, title, chain, count, hint]);
+    // A tapping hand (not words) says "tap to go on".
+    const hint = this.add.image(0, 104, 'tap-hand').setScale(0.9);
+    const keyHint = this.add.text(40, 112, 'SPACE', textStyle(16, '#cbd5e1')).setOrigin(0, 0.5);
+    panel.add([bg, title, chain, count, hint, keyHint]);
+    const perfect = this.chainsGot >= this.chainsTotal;
+    if (perfect) {
+      // Every chain: a crown, a callout and an extra fanfare.
+      const crown = this.add.image(170, -6, 'crown').setScale(1.6);
+      const all = this.add.text(0, 50, 'ALL CHAINS!', textStyle(32, '#fde047')).setOrigin(0.5);
+      panel.add([crown, all]);
+      this.tweens.add({ targets: crown, angle: { from: -10, to: 10 }, duration: 500, yoyo: true, repeat: -1 });
+      this.time.delayedCall(700, () => sfx.allChains());
+    } else if (this.result.newBest) {
+      panel.add(this.add.text(0, 50, 'NEW BEST!', textStyle(30, '#86efac')).setOrigin(0.5));
+    }
+    if (this.secretFound) panel.add(this.add.image(-170, -6, 'gem').setScale(1.4));
     panel.setScale(0.5).setAlpha(0);
     this.tweens.add({ targets: panel, scale: 1, alpha: 1, duration: 300, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: hint, alpha: 0.4, duration: 600, yoyo: true, repeat: -1 });
+    this.tweens.add({ targets: hint, y: 98, scale: 0.8, duration: 450, yoyo: true, repeat: -1 });
 
     let leaving = false;
     const go = () => {
@@ -736,7 +1016,7 @@ export class LevelScene extends Phaser.Scene {
       this.cameras.main.fadeOut(300);
       this.cameras.main.once('camerafadeoutcomplete', () => {
         if (last) this.scene.start('Ending');
-        else this.scene.start('Map', { select: this.levelIndex + 1 });
+        else this.scene.start('Map', { select: this.levelIndex + 1, unlockedNew: this.result.unlockedNew });
       });
     };
     this.time.delayedCall(700, () => {

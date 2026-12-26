@@ -35,6 +35,9 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
 
   protected damage(n: number): void {
     if (this.dead) return;
+    // A quick white flash so every hit reads clearly.
+    this.setTintFill(0xffffff);
+    this.level.time.delayedCall(80, () => this.active && this.clearTint());
     this.hp -= n;
     if (this.hp <= 0) this.die();
     else this.onHurt();
@@ -48,6 +51,7 @@ export abstract class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.body.setEnable(false);
     this.anims.stop();
     this.level.puffs.explode(10, this.x, this.y);
+    this.level.stars.explode(5, this.x, this.y - 6);
     this.level.tweens.add({
       targets: this,
       scaleY: 0.2,
@@ -111,6 +115,7 @@ export class Walker extends Enemy {
       this.play(weak.anim);
       this.speed = weak.speed * this.level.diff.enemySpeed;
       this.level.sparks.explode(10, this.x, this.y - 8);
+      this.level.debris(this.x, this.y - 8, weak.anim.startsWith('mummy') ? 'wrap' : 'armor');
       sfx.bonk();
     }
   }

@@ -3,6 +3,7 @@ import { HERO_KINDS, type HeroKind } from './heroes';
 import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds, drawTree, featherWing, roundRectPath } from './draw';
 import { generateWorldArt, createWorldAnims } from './artWorlds';
 import { generateSceneArt } from './artScenes';
+import { generateUiArt } from './artUi';
 
 /*
  * Placeholder art, drawn with the Canvas 2D API at startup. Every texture key used by the game
@@ -30,7 +31,25 @@ function helmet(c: C, x: number, y: number, r: number, color: string): void {
   c.stroke();
 }
 
-function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
+export type Pose = 'run' | 'jump' | 'fall' | 'hurt';
+
+function drawHero(c: C, kind: HeroKind, f: number, scuba = false, pose: Pose = 'run'): void {
+  if (pose === 'hurt') {
+    // Knocked back: the whole hero tips over, with a sweat drop and a little star.
+    c.save();
+    c.translate(24, 30);
+    c.rotate(-0.35);
+    c.translate(-24, -30);
+    drawHero(c, kind, 1, scuba, 'run');
+    c.restore();
+    c.beginPath();
+    c.moveTo(42, 3);
+    c.quadraticCurveTo(47, 10, 42, 12);
+    c.quadraticCurveTo(37, 10, 42, 3);
+    finish(c, '#7dd3fc', 1.5);
+    star(c, 6, 8, 5, 2, '#fde047', 1);
+    return;
+  }
   const L = LOOK[kind];
   // Tails (behind everything)
   if (kind === 'acorn') {
@@ -74,13 +93,14 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
     rrect(c, 9, 22, 9, 15, 3, '#94a3b8');
     rrect(c, 10, 36, 7, 4, 1, '#475569', 1.5);
   }
-  // Legs
-  const s = f ? 4 : 0;
-  rrect(c, 17 - s, 37, 8, 10, 3, '#475569');
-  rrect(c, 27 + s, 37, 8, 10, 3, '#475569');
+  // Legs: running stride, tucked up when jumping, dangling apart when falling.
+  const legs: [number, number, number][] =
+    pose === 'jump' ? [[16, 34, 8], [28, 33, 8]] :
+    pose === 'fall' ? [[12, 37, 10], [32, 37, 10]] :
+    [[17 - (f ? 4 : 0), 37, 10], [27 + (f ? 4 : 0), 37, 10]];
+  for (const [lx, ly, lh] of legs) rrect(c, lx, ly, 8, lh, 3, '#475569');
   if (scuba) {
-    poly(c, [15 - s, 44, 26 - s, 44, 28 - s, 47, 13 - s, 47], '#f97316', 1.5);
-    poly(c, [25 + s, 44, 36 + s, 44, 38 + s, 47, 23 + s, 47], '#f97316', 1.5);
+    for (const [lx, ly, lh] of legs) poly(c, [lx - 2, ly + lh - 3, lx + 9, ly + lh - 3, lx + 11, ly + lh, lx - 4, ly + lh], '#f97316', 1.5);
   }
   // Body armor
   rrect(c, 14, 21, 24, 19, 8, L.armor);
@@ -95,17 +115,18 @@ function drawHero(c: C, kind: HeroKind, f: number, scuba = false): void {
   rrect(c, 18, 25, 10, 6, 3, L.light, 0);
   circle(c, 33, 35, 1.5, '#1e3a8a', 0);
   circle(c, 19, 35, 1.5, '#1e3a8a', 0);
-  // Arm
+  // Arm (raised a little when jumping, more when falling)
+  const ay = pose === 'jump' ? -3 : pose === 'fall' ? -7 : 0;
   if (kind === 'acorn') {
-    rrect(c, 30, 28, 14, 7, 3, '#64748b');
-    circle(c, 44, 31.5, 2, '#0f172a', 0);
+    rrect(c, 30, 28 + ay, 14, 7, 3, '#64748b');
+    circle(c, 44, 31.5 + ay, 2, '#0f172a', 0);
   } else if (kind === 'dog') {
-    rrect(c, 30, 29, 10, 7, 3, '#94a3b8');
-    poly(c, [40, 29, 45, 30, 40, 32], '#e2e8f0', 1.5);
-    poly(c, [40, 33, 45, 35, 40, 36], '#e2e8f0', 1.5);
+    rrect(c, 30, 29 + ay, 10, 7, 3, '#94a3b8');
+    poly(c, [40, 29 + ay, 45, 30 + ay, 40, 32 + ay], '#e2e8f0', 1.5);
+    poly(c, [40, 33 + ay, 45, 35 + ay, 40, 36 + ay], '#e2e8f0', 1.5);
   } else {
-    rrect(c, 30, 29, 9, 7, 3, L.light);
-    circle(c, 40, 32, 3.5, L.fur, 2);
+    rrect(c, 30, 29 + ay, 9, 7, 3, L.light);
+    circle(c, 40, 32 + ay, 3.5, L.fur, 2);
   }
   // Head
   if (kind === 'acorn') {
@@ -471,10 +492,15 @@ function heartPath(c: C, x: number, y: number, s: number): void {
 
 export function generateArt(scene: Phaser.Scene): void {
   generateSceneArt(scene);
+  generateUiArt(scene);
   for (const kind of HERO_KINDS) {
     for (const f of [0, 1]) {
       tex(scene, `${kind}-${f}`, 48, 48, (c) => drawHero(c, kind, f));
       tex(scene, `${kind}-scuba-${f}`, 48, 48, (c) => drawHero(c, kind, f, true));
+    }
+    for (const pose of ['jump', 'fall', 'hurt'] as const) {
+      tex(scene, `${kind}-${pose}`, 48, 48, (c) => drawHero(c, kind, 0, false, pose));
+      tex(scene, `${kind}-scuba-${pose}`, 48, 48, (c) => drawHero(c, kind, 0, true, pose));
     }
   }
   for (const f of [0, 1]) {
@@ -503,8 +529,6 @@ export function generateArt(scene: Phaser.Scene): void {
   tex(scene, 'tiles2', 160, 32, tilesWorld2);
   generateWorldArt(scene);
 
-  tex(scene, 'sky1', 960, 540, (c) => gradientSky(c, '#38bdf8', '#e0f2fe'));
-  tex(scene, 'sky2', 960, 540, (c) => gradientSky(c, '#7dd3fc', '#fef9c3'));
 
   tex(scene, 'chain', 30, 26, (c) => {
     // A chunky Cuban link chain necklace with a gold medallion.

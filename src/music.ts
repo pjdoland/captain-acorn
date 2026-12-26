@@ -148,6 +148,26 @@ export function levelSongId(def: LevelDef): string {
 
 function songFor(id: string): Song | null {
   if (MENU_SONGS[id]) return MENU_SONGS[id];
+  // After a boss: a short, cheerful major-key reprise of the world's theme.
+  const win = /^win-(\d)$/.exec(id);
+  if (win) {
+    const world = WORLDS[Number(win[1])];
+    if (!world) return null;
+    return {
+      ...world.base,
+      scale: MAJOR,
+      chords: [0, 3, 4, 0],
+      bpm: world.base.bpm + 14,
+      arpStyle: 'updown',
+      bassStyle: 'octave',
+      drums: 'four',
+      lead: 'pulse12',
+      drone: false,
+      ornaments: false,
+      intensity: 0.9,
+      seed: Number(win[1]) * 1000 + 7,
+    };
+  }
   const boss = /^boss-(\d)$/.exec(id);
   const lvl = /^w(\d)-(\d)$/.exec(id);
   const world = WORLDS[Number((boss ?? lvl)?.[1])];

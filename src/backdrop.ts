@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { GAME_W } from './constants';
 import type { LevelDef } from './levels';
+import { BACKDROP_ART } from './artScenes';
+import { tex } from './draw';
 
 /*
  * Parallax backdrops. Each theme has a still sky plus layers that scroll at different speeds
@@ -43,13 +45,36 @@ export interface LiveLayer {
   drift: number;
 }
 
+const keysOf = (bd: Backdrop) => [bd.sky, ...bd.layers.map((l) => l.key)];
+
+/**
+ * Draws this backdrop's textures if they aren't drawn yet, and frees every other backdrop's
+ * (they take a lot of memory on small tablets). The shared clouds layer is kept.
+ */
+export function ensureBackdrop(scene: Phaser.Scene, key: string): void {
+  const bd = BACKDROPS[key] ?? BACKDROPS.w1;
+  const keep = new Set(keysOf(bd));
+  for (const other of Object.values(BACKDROPS)) {
+    for (const k of keysOf(other)) {
+      if (!keep.has(k) && k !== 'clouds' && scene.textures.exists(k)) scene.textures.remove(k);
+    }
+  }
+  for (const k of keep) {
+    const [w, h, draw] = BACKDROP_ART[k];
+    tex(scene, k, w, h, draw);
+  }
+}
+
 /** Adds the sky and parallax layers to a scene, fixed to the screen, behind everything else. */
 export function addBackdrop(scene: Phaser.Scene, key: string): LiveLayer[] {
+  ensureBackdrop(scene, key);
   const bd = BACKDROPS[key] ?? BACKDROPS.w1;
   scene.add.image(0, 0, bd.sky).setOrigin(0).setScrollFactor(0).setDepth(-40);
   return bd.layers.map((l, i) => {
     const h = (scene.textures.get(l.key).getSourceImage() as HTMLCanvasElement).height;
     const sprite = scene.add.tileSprite(0, 0, GAME_W, h, l.key).setOrigin(0).setScrollFactor(0).setDepth(-35 + i);
+    // Tone the busier layers down a little so the hero, enemies and pickups stand out against them.
+    if (l.key.startsWith('mid') || l.key.startsWith('near')) sprite.setTint(0xdcdcdc);
     return { sprite, factor: l.factor, drift: l.drift ?? 0 };
   });
 }

@@ -29,6 +29,8 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
   protected wasAir = false;
   private hitUntil = 0;
   private nextStar = 0;
+  /** A bouncing "bonk here" arrow over the boss while it can be hurt. */
+  private readonly arrow: Phaser.GameObjects.Image;
 
   constructor(
     readonly level: LevelScene,
@@ -41,6 +43,7 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
     level.physics.add.existing(this);
     this.setCollideWorldBounds(true);
     this.setDepth(6);
+    this.arrow = level.add.image(x, y, 'bonk-arrow').setDepth(12).setVisible(false);
   }
 
   get onGround(): boolean {
@@ -69,8 +72,10 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
   protected setMode(mode: string, duration = 0): void {
     this.mode = mode;
     this.modeUntil = this.level.clock + duration;
+    const wasVulnerable = this.vulnerable;
     this.vulnerable = mode === 'tired';
     if (mode === 'tired') this.dmgThisRest = 0;
+    if (this.vulnerable && !wasVulnerable) sfx.now();
     this.setAngle(0);
     this.onEnter(mode);
   }
@@ -127,6 +132,9 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
 
   preUpdate(time: number, delta: number): void {
     super.preUpdate(time, delta);
+    const show = this.vulnerable && !this.dead;
+    this.arrow.setVisible(show);
+    if (show) this.arrow.setPosition(this.x, this.body.top - 34 - Math.abs(Math.sin(this.level.clock / 160)) * 14);
     if (this.dead) return;
     this.think(this.level.clock);
     this.setFlipX(this.dir < 0);
