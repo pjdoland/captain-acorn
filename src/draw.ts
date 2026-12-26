@@ -173,3 +173,179 @@ export function clouds(c: C, seed: number): void {
     }
   }
 }
+
+// ---------------------------------------------------------------- trees
+
+type Pt = { x: number; y: number };
+
+function quad(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
+  const u = 1 - t;
+  return { x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x, y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y };
+}
+
+/** A filled ribbon along a quadratic curve whose half-width is width(t). Used for trunks and palm fronds. */
+function ribbonPath(c: C, p0: Pt, p1: Pt, p2: Pt, width: (t: number) => number, steps = 16): void {
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const p = quad(p0, p1, p2, t);
+    const a = quad(p0, p1, p2, Math.max(0, t - 0.01));
+    const b = quad(p0, p1, p2, Math.min(1, t + 0.01));
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / len;
+    const ny = (b.x - a.x) / len;
+    const w = width(t);
+    left.push({ x: p.x + nx * w, y: p.y + ny * w });
+    right.push({ x: p.x - nx * w, y: p.y - ny * w });
+  }
+  c.beginPath();
+  c.moveTo(left[0].x, left[0].y);
+  for (const p of left) c.lineTo(p.x, p.y);
+  for (let i = right.length - 1; i >= 0; i--) c.lineTo(right[i].x, right[i].y);
+  c.closePath();
+}
+
+function groundShadow(c: C, x: number, ground: number, rx: number, ry: number): void {
+  c.fillStyle = 'rgba(15,23,42,0.18)';
+  c.beginPath();
+  c.ellipse(x, ground, rx, ry, 0, 0, TAU);
+  c.fill();
+}
+
+/**
+ * A round, leafy cartoon tree standing on `ground`. The canopy is one merged silhouette (a single outline
+ * around all the leaf clumps) with shading underneath, highlights on top and a little leaf texture.
+ */
+export function drawTree(c: C, x: number, ground: number, s: number, seed = 1): void {
+  const r = rng(seed);
+  groundShadow(c, x, ground, 46 * s, 8 * s);
+
+  // Trunk: tapered, with a root flare and two branches reaching into the canopy.
+  const top = ground - 64 * s;
+  c.beginPath();
+  c.moveTo(x - 17 * s, ground);
+  c.quadraticCurveTo(x - 9 * s, ground - 6 * s, x - 8 * s, ground - 26 * s);
+  c.lineTo(x - 6 * s, top + 8 * s);
+  c.lineTo(x - 24 * s, top - 14 * s);
+  c.lineTo(x - 17 * s, top - 19 * s);
+  c.lineTo(x - 1 * s, top - 2 * s);
+  c.lineTo(x + 15 * s, top - 20 * s);
+  c.lineTo(x + 22 * s, top - 14 * s);
+  c.lineTo(x + 6 * s, top + 8 * s);
+  c.lineTo(x + 8 * s, ground - 26 * s);
+  c.quadraticCurveTo(x + 9 * s, ground - 6 * s, x + 17 * s, ground);
+  c.closePath();
+  finish(c, '#a0522d', 2.5);
+  // Bark: a shaded side and a few grain lines.
+  c.fillStyle = 'rgba(69,26,3,0.3)';
+  c.beginPath();
+  c.moveTo(x + 2 * s, top + 8 * s);
+  c.lineTo(x + 6 * s, top + 8 * s);
+  c.lineTo(x + 8 * s, ground - 26 * s);
+  c.quadraticCurveTo(x + 9 * s, ground - 6 * s, x + 15 * s, ground - 1);
+  c.lineTo(x + 3 * s, ground - 1);
+  c.closePath();
+  c.fill();
+  c.strokeStyle = 'rgba(69,26,3,0.45)';
+  c.lineWidth = 1.5;
+  for (const [dx, y0, y1] of [[-3, 0.25, 0.6], [1, 0.45, 0.85], [-1, 0.7, 0.95]] as const) {
+    c.beginPath();
+    c.moveTo(x + dx * s, top + (ground - top) * y0);
+    c.lineTo(x + dx * s + 1, top + (ground - top) * y1);
+    c.stroke();
+  }
+
+  // Canopy: overlapping leaf clumps merged into one shape.
+  const cy = top - 30 * s;
+  const lobes: [number, number, number][] = [
+    [0, -22, 30], [-24, -12, 24], [24, -10, 24], [-36, 10, 24], [36, 12, 24],
+    [-16, 18, 26], [18, 20, 26], [0, 2, 32],
+  ];
+  const canopy = () => {
+    c.beginPath();
+    for (const [dx, dy, rr] of lobes) {
+      c.moveTo(x + dx * s + rr * s, cy + dy * s);
+      c.arc(x + dx * s, cy + dy * s, rr * s, 0, TAU);
+    }
+  };
+  // Outline pass (thick stroke), then fill on top so only the outer edge of the outline shows.
+  canopy();
+  c.strokeStyle = OUT;
+  c.lineWidth = 5;
+  c.stroke();
+  canopy();
+  c.fillStyle = '#22c55e';
+  c.fill();
+  c.save();
+  canopy();
+  c.clip();
+  // Shade underneath, highlight on top.
+  c.fillStyle = '#16a34a';
+  c.beginPath();
+  c.ellipse(x + 8 * s, cy + 34 * s, 64 * s, 26 * s, 0, 0, TAU);
+  c.fill();
+  c.fillStyle = 'rgba(134,239,172,0.55)';
+  for (const [dx, dy, rr] of lobes) {
+    if (dy > -5) continue;
+    c.beginPath();
+    c.arc(x + (dx - 5) * s, cy + (dy - 7) * s, rr * 0.42 * s, 0, TAU);
+    c.fill();
+  }
+  // Leaf texture: little scalloped strokes.
+  c.strokeStyle = 'rgba(21,128,61,0.75)';
+  c.lineWidth = 2;
+  for (let i = 0; i < 12; i++) {
+    const lx = x + (r() * 2 - 1) * 46 * s;
+    const ly = cy + (r() * 2 - 1) * 30 * s;
+    c.beginPath();
+    c.arc(lx, ly, 5 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+    c.stroke();
+  }
+  c.restore();
+}
+
+/** A palm tree with a curved, ringed trunk, drooping fronds and coconuts. lean is 1 (right) or -1 (left). */
+export function drawPalm(c: C, x: number, ground: number, s: number, lean = 1): void {
+  groundShadow(c, x + 10 * s * lean, ground, 40 * s, 7 * s);
+  const base = { x, y: ground };
+  const ctrl = { x: x + 34 * s * lean, y: ground - 70 * s };
+  const crown = { x: x + 22 * s * lean, y: ground - 134 * s };
+
+  // Trunk: tapers toward the top, with ring segments.
+  ribbonPath(c, base, ctrl, crown, (t) => (10 - 5 * t) * s);
+  finish(c, '#b7793e', 2.5);
+  c.strokeStyle = 'rgba(92,51,23,0.55)';
+  c.lineWidth = 2;
+  for (let i = 1; i < 12; i++) {
+    const t = i / 12;
+    const p = quad(base, ctrl, crown, t);
+    const w = (10 - 5 * t) * s;
+    c.beginPath();
+    c.moveTo(p.x - w, p.y - 2 * s);
+    c.quadraticCurveTo(p.x, p.y + 3 * s, p.x + w, p.y - 2 * s);
+    c.stroke();
+  }
+
+  const frond = (angleDeg: number, len: number, color: string) => {
+    const a = (angleDeg * Math.PI) / 180;
+    const L = len * s;
+    const tip = { x: crown.x + Math.cos(a) * L, y: crown.y + Math.sin(a) * L + L * 0.45 };
+    const mid = { x: crown.x + Math.cos(a) * L * 0.55, y: crown.y + Math.sin(a) * L * 0.55 - L * 0.25 };
+    ribbonPath(c, crown, mid, tip, (t) => Math.sin(Math.PI * Math.min(1, t * 1.1)) * 9 * s + 0.5);
+    finish(c, color, 2.5);
+    // Midrib
+    c.beginPath();
+    c.moveTo(crown.x, crown.y);
+    c.quadraticCurveTo(mid.x, mid.y, tip.x, tip.y);
+    c.strokeStyle = 'rgba(20,83,45,0.7)';
+    c.lineWidth = 1.5;
+    c.stroke();
+  };
+  // Back fronds (darker) first, then front fronds.
+  for (const a of [-150, -95, -30]) frond(a, 64, '#15803d');
+  for (const a of [-178, -125, -62, 0, 25]) frond(a, 70, '#22c55e');
+  // Coconuts
+  for (const [dx, dy] of [[-6, 6], [5, 8], [0, 14]]) circle(c, crown.x + dx * s, crown.y + dy * s, 5.5 * s, '#78350f', 2);
+  circle(c, crown.x - 7 * s, crown.y + 4 * s, 1.6 * s, 'rgba(255,255,255,0.4)', 0);
+}

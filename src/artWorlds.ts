@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, dirtTile, crackedTile, gradientSky, clouds } from './draw';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, dirtTile, crackedTile, gradientSky, clouds, drawPalm } from './draw';
 
 /* Placeholder art for World 3 (Underwater Reef) and World 4 (Desert Pyramids). */
 
@@ -418,22 +418,8 @@ function desertNear(c: C): void {
   poly(c, [700, 440, 708, 230, 728, 230, 736, 440], '#e7b768', 3);
   poly(c, [708, 230, 718, 212, 728, 230], '#facc15', 2);
   // palm trees
-  const palm = (x: number) => {
-    c.beginPath();
-    c.moveTo(x, 440);
-    c.quadraticCurveTo(x + 14, 380, x + 4, 320);
-    c.strokeStyle = OUT;
-    c.lineWidth = 12;
-    c.stroke();
-    c.strokeStyle = '#92400e';
-    c.lineWidth = 8;
-    c.stroke();
-    for (const a of [-2.6, -2.0, -1.2, -0.5, 0.1]) {
-      ellipse(c, x + 4 + Math.cos(a) * 30, 320 + Math.sin(a) * 18, 32, 9, '#16a34a', 2, a);
-    }
-  };
-  palm(80);
-  palm(860);
+  drawPalm(c, 80, 445, 1, 1);
+  drawPalm(c, 870, 445, 0.9, -1);
 }
 
 // ---------------------------------------------------------------- entry points

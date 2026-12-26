@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { HERO_KINDS, type HeroKind } from './heroes';
-import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds } from './draw';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds, drawTree } from './draw';
 import { generateWorldArt, createWorldAnims } from './artWorlds';
 
 /*
@@ -418,12 +418,7 @@ function skyline(c: C, seed: number, color: string, win: string, minH: number, m
 
 function schoolScene(c: C): void {
   // trees
-  const tree = (x: number, s: number) => {
-    rrect(c, x - 6 * s, 420 - 50 * s, 12 * s, 60 * s, 4, '#92400e', 2);
-    circle(c, x, 420 - 70 * s, 34 * s, '#22c55e', 2);
-    circle(c, x - 22 * s, 420 - 52 * s, 24 * s, '#16a34a', 2);
-    circle(c, x + 22 * s, 420 - 52 * s, 24 * s, '#16a34a', 2);
-  };
+  const tree = (x: number, s: number) => drawTree(c, x, 430, s, Math.round(x));
   tree(80, 1.1);
   tree(210, 0.9);
   // school
