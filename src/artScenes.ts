@@ -347,6 +347,31 @@ function school(c: C, cx: number, base: number, s: number): void {
       rrect(c, wx - 3 * s, wy + 42 * s, 40 * s, 5 * s, 1, '#e7e5e4', 1.5);
     }
   }
+  // bell tower (cupola) with a bell and a peaked roof
+  const bw = 54 * s;
+  const btop = top - 46 * s - 70 * s;
+  // The tower rises from the roof behind the pediment, so its base is hidden by the triangle.
+  c.beginPath();
+  c.rect(cx - bw / 2 - 6 * s, top - 30 * s, bw + 12 * s, 30 * s);
+  finish(c, '#c2410c', 2.5);
+  rrect(c, cx - bw / 2, btop, bw, top - 30 * s - btop + 2, 3, '#f8fafc', 2.5);
+  rrect(c, cx - bw / 2 - 4 * s, btop + 58 * s, bw + 8 * s, 8 * s, 2, '#e7e5e4', 2);
+  c.beginPath();
+  c.moveTo(cx - 14 * s, btop + 54 * s);
+  c.lineTo(cx - 14 * s, btop + 22 * s);
+  c.arc(cx, btop + 22 * s, 14 * s, Math.PI, TAU);
+  c.lineTo(cx + 14 * s, btop + 54 * s);
+  c.closePath();
+  finish(c, '#334155', 2);
+  c.beginPath();
+  c.moveTo(cx - 9 * s, btop + 44 * s);
+  c.quadraticCurveTo(cx - 9 * s, btop + 24 * s, cx, btop + 22 * s);
+  c.quadraticCurveTo(cx + 9 * s, btop + 24 * s, cx + 9 * s, btop + 44 * s);
+  c.closePath();
+  finish(c, '#facc15', 1.5);
+  poly(c, [cx - bw / 2 - 8 * s, btop + 2, cx, btop - 40 * s, cx + bw / 2 + 8 * s, btop + 2], '#991b1b', 2.5);
+  line(c, cx, btop - 40 * s, cx, btop - 58 * s, OUT, 2.5);
+  poly(c, [cx, btop - 58 * s, cx + 12 * s, btop - 53 * s, cx, btop - 49 * s], '#facc15', 1.5);
   // portico: steps, columns, doors, pediment with a clock and the sign
   const pw = 120 * s;
   const pl = cx - pw / 2;
@@ -369,26 +394,6 @@ function school(c: C, cx: number, base: number, s: number): void {
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillText('SCHOOL', cx, top + 17 * s);
-  // bell tower (cupola) with a bell and a peaked roof
-  const bw = 54 * s;
-  const btop = top - 46 * s - 70 * s;
-  rrect(c, cx - bw / 2, btop, bw, 64 * s, 3, '#f8fafc', 2.5);
-  c.beginPath();
-  c.moveTo(cx - 14 * s, btop + 54 * s);
-  c.lineTo(cx - 14 * s, btop + 22 * s);
-  c.arc(cx, btop + 22 * s, 14 * s, Math.PI, TAU);
-  c.lineTo(cx + 14 * s, btop + 54 * s);
-  c.closePath();
-  finish(c, '#334155', 2);
-  c.beginPath();
-  c.moveTo(cx - 9 * s, btop + 44 * s);
-  c.quadraticCurveTo(cx - 9 * s, btop + 24 * s, cx, btop + 22 * s);
-  c.quadraticCurveTo(cx + 9 * s, btop + 24 * s, cx + 9 * s, btop + 44 * s);
-  c.closePath();
-  finish(c, '#facc15', 1.5);
-  poly(c, [cx - bw / 2 - 8 * s, btop + 2, cx, btop - 40 * s, cx + bw / 2 + 8 * s, btop + 2], '#991b1b', 2.5);
-  line(c, cx, btop - 40 * s, cx, btop - 58 * s, OUT, 2.5);
-  poly(c, [cx, btop - 58 * s, cx + 12 * s, btop - 53 * s, cx, btop - 49 * s], '#facc15', 1.5);
   // bushes along the front
   for (const bx of [left + 30 * s, left + 110 * s, left + w - 110 * s, left + w - 30 * s]) {
     ellipse(c, bx, base - 6 * s, 30 * s, 16 * s, '#16a34a', 2);
