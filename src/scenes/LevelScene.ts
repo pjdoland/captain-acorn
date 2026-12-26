@@ -302,9 +302,14 @@ export class LevelScene extends Phaser.Scene {
   private createExit(x: number, floor: number): void {
     const exit = this.add.image(x, floor - 48, 'goal').setDepth(3);
     this.tweens.add({ targets: exit, scaleX: 1.06, scaleY: 1.06, duration: 600, yoyo: true, repeat: -1 });
+    // The exit only counts when the hero is standing on the ground at the flag. Jumping, jetpacking or
+    // swimming over it does not finish the level, so chains scattered past the flag can still be collected.
+    // (Checkpoints are different: their trigger is a tall column so flying over still counts.)
     const zone = this.add.zone(x, floor / 2, 40, floor);
     this.physics.add.existing(zone, true);
-    this.physics.add.overlap(this.player, zone, () => this.completeLevel());
+    this.physics.add.overlap(this.player, zone, () => {
+      if (this.player.onGround) this.completeLevel();
+    });
   }
 
   private createColliders(): void {
