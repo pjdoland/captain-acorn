@@ -131,6 +131,12 @@ export function unlockAudio(): void {
   getCtx();
 }
 
+/** The shared audio context and master volume (which mute controls), for the music player. */
+export function audioOut(): { ctx: AudioContext; master: GainNode } | null {
+  const c = getCtx();
+  return c && master ? { ctx: c, master } : null;
+}
+
 export function isMuted(): boolean {
   return muted;
 }

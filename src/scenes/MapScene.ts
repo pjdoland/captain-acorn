@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { playMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { LEVELS, WORLD_NAMES, chainCount, type WorldId, type BossKind } from '../levels';
 import { loadSave, writeSave, totalChains } from '../save';
@@ -105,6 +106,7 @@ export class MapScene extends Phaser.Scene {
       this.scene.restart({ select: this.sel });
     });
     this.cameras.main.fadeIn(250);
+    playMusic('map');
   }
 
   private select(i: number, withSound: boolean): void {

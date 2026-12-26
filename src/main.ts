@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { unlockAudio, audioOut } from './audio';
+import { currentMusicId } from './music';
 import { GAME_W, GAME_H } from './constants';
 import { touch } from './controls';
 import { BootScene } from './scenes/BootScene';
@@ -27,8 +29,13 @@ const start = () => {
   started = true;
   const game = new Phaser.Game(config);
   // Handy for debugging from the browser console.
-  Object.assign(window as object, { game, touch });
+  Object.assign(window as object, { game, touch, audioOut, currentMusicId });
 };
+
+// Browsers only allow sound after the first tap or key press; resume audio then.
+const unlock = () => unlockAudio();
+window.addEventListener('pointerdown', unlock, { passive: true });
+window.addEventListener('keydown', unlock);
 
 // Wait briefly for the web font so text renders in Fredoka, but never block on it.
 const fontReady = document.fonts ? document.fonts.load('700 32px Fredoka') : Promise.resolve();

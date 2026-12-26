@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { playMusic, stopMusic, levelSongId } from '../music';
 import { TILE, GAME_W, GAME_H, textStyle } from '../constants';
 import { LEVELS, BOSS_CHAINS, chainCount, type LevelDef, type WorldId } from '../levels';
 import { Hero } from '../entities/Hero';
@@ -121,6 +122,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.boss) this.time.delayedCall(400, () => this.boss && this.banner(this.boss.bossName.toUpperCase() + '!', 1400, 200));
     resetTouch();
     this.scene.launch('Hud');
+    playMusic(levelSongId(this.def));
   }
 
   // ------------------------------------------------------------ setup
@@ -634,6 +636,7 @@ export class LevelScene extends Phaser.Scene {
     p.frozen = true;
     p.setVelocity(0, 0);
     p.setAlpha(1);
+    stopMusic(0.3);
     sfx.win();
     recordLevel(this.levelIndex, this.def.id, this.chainsGot);
     this.sparks.explode(40, p.x, p.y);

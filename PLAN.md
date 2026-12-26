@@ -76,7 +76,8 @@ Enemies: mummies (the first stomp unwraps them), scarab beetles, robo vultures.
 ## Look and Sound
 
 - **Cartoony and bright.** Start with code-drawn placeholder shapes, swap in real sprites later (possibly Evan's drawings).
-- **Sound effects** generated with the Web Audio API (jumps, acorn shots, chain pickups, gobbles, barks, meows). Music can come later.
+- **Sound effects** generated with the Web Audio API (jumps, acorn shots, chain pickups, gobbles, barks, meows).
+- **Music**: techno-style 8-bit chiptune, also synthesized live. Each world has its own theme (driving A-minor techno for the rooftops, bouncy D major for the playground, a dreamy echoing tune underwater, an exotic "snake charmer" scale in the desert), each level is a variation (different chords, arpeggio, bass, drums and melody), and each boss gets a faster, harder remix. The title, map and ending have their own tunes.
 
 ## Controls
 
@@ -120,6 +121,7 @@ src/
   systems/
     input.ts           # keyboard + touch unified
     audio.ts           # Web Audio sound effects
+    music.ts           # chiptune music sequencer and songs
     save.ts            # localStorage progress
   levels/              # level data (JSON)
 ```
@@ -148,7 +150,7 @@ Play-test with Evan after each milestone and adjust.
 
 ### Status (2026-12-22)
 
-Milestones 1 through 9 are built: all 16 levels across 4 worlds, all 4 bosses, hero switching and powers, touch controls, title screen, world map, saving, and synthesized sound effects. Milestone 10 (real art) is still open; everything uses code-drawn placeholder art for now.
+Milestones 1 through 9 are built: all 16 levels across 4 worlds, all 4 bosses, hero switching and powers, touch controls, title screen, world map, saving, synthesized sound effects, and chiptune music. Milestone 10 (real art) is still open; everything uses code-drawn placeholder art for now.
 
 ## Questions for Later (ask Evan)
 

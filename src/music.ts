@@ -1,0 +1,525 @@
+import { audioOut } from './audio';
+import { rng } from './draw';
+import type { LevelDef } from './levels';
+
+/*
+ * Chiptune music, synthesized live with the Web Audio API (no audio files).
+ *
+ * Each song is a 16-step-per-bar sequencer with 8-bit voices: pulse-wave lead and arpeggio,
+ * a bass, and noise/sine drums in a techno pattern. A song loops 16 bars:
+ *   bars 0-3   groove intro (drums, bass, arpeggio)
+ *   bars 4-7   melody A
+ *   bars 8-11  melody A' (variation) with busier hats
+ *   bars 12-15 breakdown (no kick, long-note melody B, snare roll into the loop)
+ * Melodies are generated from a seed and follow the song's chords, so every level gets its own tune.
+ */
+
+type Wave = 'pulse12' | 'pulse25' | 'square' | 'triangle' | 'saw';
+type ArpStyle = 'up' | 'down' | 'updown' | 'pulse';
+type BassStyle = 'eighths' | 'offbeat' | 'octave' | 'gallop';
+type DrumStyle = 'four' | 'break' | 'half' | 'drive';
+
+interface Song {
+  bpm: number;
+  /** MIDI note of the scale's root, around octave 3 (bass plays an octave below). */
+  root: number;
+  /** Semitone offsets of a 7-note scale. */
+  scale: number[];
+  /** Scale degree (0-based) of each bar's chord; loops. */
+  chords: number[];
+  lead: Wave;
+  arp: Wave;
+  bass: Wave;
+  arpStyle: ArpStyle;
+  bassStyle: BassStyle;
+  drums: DrumStyle;
+  seed: number;
+  /** Lead octave above the root octave. */
+  leadOctave: number;
+  /** Underwater: lead notes repeat as a quiet echo. */
+  echo?: boolean;
+  /** 0..1: how busy the hats and fills are. */
+  intensity: number;
+}
+
+const MINOR = [0, 2, 3, 5, 7, 8, 10];
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+const HARMONIC_MINOR = [0, 2, 3, 5, 7, 8, 11];
+const DORIAN = [0, 2, 3, 5, 7, 9, 10];
+/** Phrygian dominant: the "desert / snake charmer" sound. */
+const PHRYGIAN_DOM = [0, 1, 4, 5, 7, 8, 10];
+
+// ---------------------------------------------------------------- song list
+
+interface WorldTheme {
+  base: Omit<Song, 'chords' | 'seed' | 'arpStyle' | 'bassStyle' | 'drums'>;
+  /** Per level (1-3): chords, arpeggio, bass and drums. */
+  levels: { chords: number[]; arpStyle: ArpStyle; bassStyle: BassStyle; drums: DrumStyle; bpmDelta: number; leadOctave?: number }[];
+  boss: Partial<Song> & { chords: number[] };
+}
+
+const WORLDS: Record<number, WorldTheme> = {
+  // City Rooftops: driving A-minor techno.
+  1: {
+    base: { bpm: 128, root: 57, scale: MINOR, lead: 'pulse25', arp: 'pulse12', bass: 'square', leadOctave: 1, intensity: 0.7 },
+    levels: [
+      { chords: [0, 5, 2, 6], arpStyle: 'up', bassStyle: 'offbeat', drums: 'four', bpmDelta: 0 },
+      { chords: [0, 3, 5, 4], arpStyle: 'updown', bassStyle: 'octave', drums: 'break', bpmDelta: 4 },
+      { chords: [5, 6, 0, 0], arpStyle: 'down', bassStyle: 'eighths', drums: 'four', bpmDelta: 6, leadOctave: 2 },
+    ],
+    boss: { bpm: 144, scale: HARMONIC_MINOR, chords: [0, 0, 5, 4], lead: 'square', intensity: 1 },
+  },
+  // School Playground: bouncy D major.
+  2: {
+    base: { bpm: 132, root: 50, scale: MAJOR, lead: 'pulse12', arp: 'pulse25', bass: 'triangle', leadOctave: 2, intensity: 0.6 },
+    levels: [
+      { chords: [0, 4, 5, 3], arpStyle: 'updown', bassStyle: 'octave', drums: 'four', bpmDelta: 0 },
+      { chords: [0, 3, 4, 4], arpStyle: 'pulse', bassStyle: 'eighths', drums: 'break', bpmDelta: 3 },
+      { chords: [5, 3, 0, 4], arpStyle: 'up', bassStyle: 'offbeat', drums: 'four', bpmDelta: 5 },
+    ],
+    boss: { bpm: 148, scale: HARMONIC_MINOR, chords: [0, 5, 4, 4], lead: 'pulse25', bass: 'square', intensity: 1 },
+  },
+  // Underwater Reef: dreamy, slower, echoing triangle lead.
+  3: {
+    base: { bpm: 108, root: 52, scale: DORIAN, lead: 'triangle', arp: 'pulse25', bass: 'triangle', leadOctave: 2, echo: true, intensity: 0.35 },
+    levels: [
+      { chords: [0, 3, 0, 6], arpStyle: 'updown', bassStyle: 'eighths', drums: 'half', bpmDelta: 0 },
+      { chords: [0, 5, 3, 4], arpStyle: 'up', bassStyle: 'offbeat', drums: 'half', bpmDelta: 4 },
+      { chords: [3, 4, 0, 0], arpStyle: 'down', bassStyle: 'octave', drums: 'break', bpmDelta: 8 },
+    ],
+    boss: { bpm: 138, scale: MINOR, chords: [0, 5, 6, 4], lead: 'pulse25', echo: false, intensity: 1 },
+  },
+  // Desert Pyramids: exotic phrygian-dominant with a buzzy lead.
+  4: {
+    base: { bpm: 124, root: 52, scale: PHRYGIAN_DOM, lead: 'saw', arp: 'pulse12', bass: 'square', leadOctave: 1, intensity: 0.65 },
+    levels: [
+      { chords: [0, 1, 0, 6], arpStyle: 'up', bassStyle: 'gallop', drums: 'break', bpmDelta: 0 },
+      { chords: [0, 0, 1, 1], arpStyle: 'updown', bassStyle: 'eighths', drums: 'four', bpmDelta: 4 },
+      { chords: [3, 1, 0, 0], arpStyle: 'pulse', bassStyle: 'offbeat', drums: 'break', bpmDelta: 6, leadOctave: 2 },
+    ],
+    boss: { bpm: 146, chords: [0, 1, 0, 1], lead: 'square', intensity: 1 },
+  },
+};
+
+const BOSS_STYLE = { arpStyle: 'up' as ArpStyle, bassStyle: 'gallop' as BassStyle, drums: 'drive' as DrumStyle };
+
+const MENU_SONGS: Record<string, Song> = {
+  title: {
+    bpm: 124, root: 57, scale: MINOR, chords: [0, 5, 2, 6], lead: 'pulse25', arp: 'pulse12', bass: 'square',
+    arpStyle: 'updown', bassStyle: 'offbeat', drums: 'four', seed: 7, leadOctave: 1, intensity: 0.6,
+  },
+  map: {
+    bpm: 112, root: 48, scale: MAJOR, chords: [0, 5, 3, 4], lead: 'pulse12', arp: 'pulse25', bass: 'triangle',
+    arpStyle: 'up', bassStyle: 'octave', drums: 'half', seed: 21, leadOctave: 2, intensity: 0.3,
+  },
+  ending: {
+    bpm: 128, root: 48, scale: MAJOR, chords: [0, 4, 5, 3], lead: 'pulse12', arp: 'pulse25', bass: 'square',
+    arpStyle: 'updown', bassStyle: 'octave', drums: 'four', seed: 99, leadOctave: 2, intensity: 0.8,
+  },
+};
+
+/** The song id for a level: each world has a theme, each level a variation, and each boss a harder remix. */
+export function levelSongId(def: LevelDef): string {
+  return def.boss ? `boss-${def.world}` : `w${def.world}-${def.id.split('-')[1]}`;
+}
+
+function songFor(id: string): Song | null {
+  if (MENU_SONGS[id]) return MENU_SONGS[id];
+  const boss = /^boss-(\d)$/.exec(id);
+  const lvl = /^w(\d)-(\d)$/.exec(id);
+  const world = WORLDS[Number((boss ?? lvl)?.[1])];
+  if (!world) return null;
+  if (boss) {
+    return { ...world.base, ...BOSS_STYLE, seed: Number(boss[1]) * 1000 + 99, ...world.boss } as Song;
+  }
+  const n = Number(lvl![2]);
+  const v = world.levels[(n - 1) % world.levels.length];
+  return {
+    ...world.base,
+    chords: v.chords,
+    arpStyle: v.arpStyle,
+    bassStyle: v.bassStyle,
+    drums: v.drums,
+    bpm: world.base.bpm + v.bpmDelta,
+    leadOctave: v.leadOctave ?? world.base.leadOctave,
+    seed: Number(lvl![1]) * 100 + n,
+  };
+}
+
+// ---------------------------------------------------------------- melody generation
+
+interface NoteEv {
+  step: number;
+  /** Scale degree relative to the song root (can be negative or above 7). */
+  deg: number;
+  len: number;
+}
+
+const RHYTHMS = [
+  [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+  [1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0],
+  [1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0],
+  [1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0],
+  [0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0],
+  [1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0],
+];
+const CADENCE = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+
+/** A 4-bar phrase: bar 3 repeats bar 1's motif moved to follow the chords; bar 4 resolves. */
+function makePhrase(song: Song, seed: number): NoteEv[] {
+  const r = rng(seed);
+  const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
+  const rA = pick(RHYTHMS);
+  const rB = pick(RHYTHMS);
+  const chord = (bar: number) => song.chords[bar % song.chords.length];
+  const bars: NoteEv[][] = [];
+  const genBar = (bar: number, rhythm: number[], start: number): NoteEv[] => {
+    const c = chord(bar);
+    const out: NoteEv[] = [];
+    let deg = start;
+    for (let s = 0; s < 16; s++) {
+      if (!rhythm[s]) continue;
+      if (s === 0 || s === 8) {
+        // Strong beats land on a chord tone near the previous note.
+        const tones = [c, c + 2, c + 4, c + 7];
+        deg = tones.reduce((best, t) => (Math.abs(t - deg) < Math.abs(best - deg) ? t : best), tones[0]);
+      } else {
+        deg += pick([-2, -1, -1, 1, 1, 2, 0]);
+      }
+      deg = Math.max(c - 3, Math.min(c + 9, deg));
+      out.push({ step: s, deg, len: 0 });
+    }
+    return out;
+  };
+  bars[0] = genBar(0, rA, chord(0) + 2);
+  bars[1] = genBar(1, rB, bars[0].length ? bars[0][bars[0].length - 1].deg : chord(1));
+  const shift = chord(2) - chord(0);
+  bars[2] = bars[0].map((n) => ({ ...n, deg: n.deg + shift }));
+  bars[3] = genBar(3, CADENCE, bars[2].length ? bars[2][bars[2].length - 1].deg : chord(3));
+  if (bars[3].length) bars[3][bars[3].length - 1].deg = chord(3) + (r() < 0.5 ? 0 : 7);
+
+  const flat = bars.flatMap((b, i) => b.map((n) => ({ ...n, step: n.step + i * 16 })));
+  flat.forEach((n, i) => {
+    const next = i + 1 < flat.length ? flat[i + 1].step : 64;
+    n.len = Math.min(next - n.step, i === flat.length - 1 ? 8 : 6);
+  });
+  return flat;
+}
+
+/** Breakdown melody: long, high chord tones. */
+function makeBreakdown(song: Song, seed: number): NoteEv[] {
+  const r = rng(seed);
+  const out: NoteEv[] = [];
+  for (let bar = 0; bar < 4; bar++) {
+    const c = song.chords[bar % song.chords.length];
+    out.push({ step: bar * 16, deg: c + 4 + (r() < 0.5 ? 0 : 3), len: 7 });
+    out.push({ step: bar * 16 + 8, deg: c + (r() < 0.5 ? 2 : 7), len: 7 });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- synthesis
+
+let noiseBuf: AudioBuffer | null = null;
+const waves = new Map<string, PeriodicWave>();
+
+function pulseWave(ctx: AudioContext, duty: number): PeriodicWave {
+  const key = `p${duty}`;
+  let w = waves.get(key);
+  if (!w) {
+    const n = 48;
+    const real = new Float32Array(n);
+    const imag = new Float32Array(n);
+    for (let i = 1; i < n; i++) real[i] = (2 / (i * Math.PI)) * Math.sin(i * Math.PI * duty);
+    w = ctx.createPeriodicWave(real, imag);
+    waves.set(key, w);
+  }
+  return w;
+}
+
+function setWave(ctx: AudioContext, o: OscillatorNode, wave: Wave): void {
+  if (wave === 'pulse12') o.setPeriodicWave(pulseWave(ctx, 0.125));
+  else if (wave === 'pulse25') o.setPeriodicWave(pulseWave(ctx, 0.25));
+  else if (wave === 'saw') o.type = 'sawtooth';
+  else o.type = wave;
+}
+
+const midiHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+
+class Player {
+  private gain: GainNode;
+  private timer: number | undefined;
+  private step = 0;
+  private nextTime = 0;
+  private readonly stepDur: number;
+  private readonly phraseA: NoteEv[];
+  private readonly phraseA2: NoteEv[];
+  private readonly phraseB: NoteEv[];
+
+  constructor(
+    private ctx: AudioContext,
+    out: AudioNode,
+    private song: Song,
+  ) {
+    this.gain = ctx.createGain();
+    this.gain.gain.value = 0;
+    this.gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.3);
+    this.gain.connect(out);
+    this.stepDur = 60 / song.bpm / 4;
+    this.phraseA = makePhrase(song, song.seed);
+    // A': same opening, new answer in bars 3-4.
+    const alt = makePhrase(song, song.seed + 17);
+    this.phraseA2 = [...this.phraseA.filter((n) => n.step < 32), ...alt.filter((n) => n.step >= 32)];
+    this.phraseB = makeBreakdown(song, song.seed + 31);
+    if (!noiseBuf) {
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+  }
+
+  start(): void {
+    this.nextTime = this.ctx.currentTime + 0.08;
+    this.timer = window.setInterval(() => this.tick(), 25);
+  }
+
+  stop(fade = 0.4): void {
+    window.clearInterval(this.timer);
+    const t = this.ctx.currentTime;
+    this.gain.gain.cancelScheduledValues(t);
+    this.gain.gain.setValueAtTime(this.gain.gain.value, t);
+    this.gain.gain.linearRampToValueAtTime(0, t + fade);
+    const g = this.gain;
+    window.setTimeout(() => g.disconnect(), (fade + 0.5) * 1000);
+  }
+
+  private tick(): void {
+    const now = this.ctx.currentTime;
+    // If the page stalled, skip ahead instead of firing a burst of late notes.
+    if (this.nextTime < now - 0.2) this.nextTime = now + 0.05;
+    while (this.nextTime < now + 0.12) {
+      this.playStep(this.step, this.nextTime);
+      this.nextTime += this.stepDur;
+      this.step++;
+    }
+  }
+
+  private noteMidi(deg: number, octave: number): number {
+    const sc = this.song.scale;
+    const o = Math.floor(deg / 7);
+    const i = ((deg % 7) + 7) % 7;
+    return this.song.root + 12 * (octave + o) + sc[i];
+  }
+
+  private tone(wave: Wave, midi: number, t: number, dur: number, vol: number, attack = 0.005): void {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    setWave(this.ctx, o, wave);
+    o.frequency.setValueAtTime(midiHz(midi), t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(vol * 0.55, t + Math.min(dur, 0.12));
+    g.gain.setValueAtTime(vol * 0.55, t + dur);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+    o.connect(g);
+    g.connect(this.gain);
+    o.start(t);
+    o.stop(t + dur + 0.08);
+  }
+
+  private kick(t: number, vol = 0.55): void {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(160, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(g);
+    g.connect(this.gain);
+    o.start(t);
+    o.stop(t + 0.25);
+  }
+
+  private noise(t: number, dur: number, vol: number, hp: number): void {
+    const src = this.ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = hp;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.gain);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+
+  private snare(t: number, vol = 0.22): void {
+    this.noise(t, 0.14, vol, 1400);
+    this.tone('triangle', 52, t, 0.04, vol * 0.6);
+  }
+
+  private playStep(globalStep: number, t: number): void {
+    const s = this.song;
+    const step = globalStep % 16;
+    const bar = Math.floor(globalStep / 16) % 16;
+    const section = Math.floor(bar / 4);
+    const barInSection = bar % 4;
+    const chord = s.chords[bar % s.chords.length];
+    const breakdown = section === 3;
+
+    // ---- drums
+    const lastBar = barInSection === 3;
+    let kicks: number[];
+    let snares: number[];
+    let hats: number[];
+    switch (s.drums) {
+      case 'break':
+        kicks = [0, 3, 8, 10];
+        snares = [4, 12];
+        hats = [0, 2, 4, 6, 8, 10, 12, 14];
+        break;
+      case 'half':
+        kicks = [0, 10];
+        snares = [8];
+        hats = [2, 6, 10, 14];
+        break;
+      case 'drive':
+        kicks = [0, 4, 8, 12, 14];
+        snares = [4, 12];
+        hats = [...Array(16).keys()];
+        break;
+      default:
+        kicks = [0, 4, 8, 12];
+        snares = [4, 12];
+        hats = [2, 6, 10, 14];
+    }
+    if (section === 2 && s.intensity >= 0.5) hats = [...Array(16).keys()];
+    if (!breakdown || (bar === 15 && step < 8)) {
+      if (kicks.includes(step) && !(section === 0 && bar === 0 && step > 0 && s.drums !== 'drive')) this.kick(t);
+    }
+    if (breakdown) {
+      if (bar === 15 && step >= 8) this.snare(t, 0.08 + (step - 8) * 0.025);
+      else if (step % 4 === 2) this.noise(t, 0.04, 0.05, 7000);
+    } else {
+      if (snares.includes(step) && !(section === 0 && bar < 2)) this.snare(t);
+      if (hats.includes(step)) this.noise(t, step % 4 === 2 ? 0.08 : 0.035, step % 4 === 2 ? 0.07 : 0.04, 7000);
+      if (lastBar && s.intensity > 0.5 && (step === 13 || step === 14 || step === 15)) this.snare(t, 0.12);
+    }
+
+    // ---- bass
+    const bassRoot = this.noteMidi(chord, -1);
+    let bassHits: number[];
+    switch (s.bassStyle) {
+      case 'offbeat':
+        bassHits = [2, 6, 10, 14];
+        break;
+      case 'gallop':
+        bassHits = [0, 3, 6, 8, 11, 14];
+        break;
+      default:
+        bassHits = [0, 2, 4, 6, 8, 10, 12, 14];
+    }
+    if (breakdown) bassHits = [0, 8];
+    if (bassHits.includes(step)) {
+      const octaveUp = s.bassStyle === 'octave' && step % 4 === 2 ? 12 : 0;
+      this.tone(s.bass, bassRoot + octaveUp, t, this.stepDur * (breakdown ? 6 : 1.6), s.bass === 'triangle' ? 0.2 : 0.09);
+    }
+
+    // ---- arpeggio (16ths through the chord)
+    const tones = [chord, chord + 2, chord + 4, chord + 7];
+    let idx: number;
+    switch (s.arpStyle) {
+      case 'down':
+        idx = 3 - (step % 4);
+        break;
+      case 'updown':
+        idx = [0, 1, 2, 3, 2, 1][step % 6];
+        break;
+      case 'pulse':
+        idx = step % 2 === 0 ? 0 : 2;
+        break;
+      default:
+        idx = step % 4;
+    }
+    if (!(section === 0 && bar === 0) || step >= 8) {
+      this.tone(s.arp, this.noteMidi(tones[idx], 1), t, this.stepDur * 0.7, breakdown ? 0.045 : 0.035);
+    }
+
+    // ---- lead
+    const phrase = section === 1 ? this.phraseA : section === 2 ? this.phraseA2 : section === 3 ? this.phraseB : null;
+    if (phrase) {
+      const local = barInSection * 16 + step;
+      for (const n of phrase) {
+        if (n.step !== local) continue;
+        const midi = this.noteMidi(n.deg, s.leadOctave);
+        const vol = s.lead === 'saw' ? 0.045 : s.lead === 'triangle' ? 0.16 : 0.07;
+        this.tone(s.lead, midi, t, this.stepDur * n.len * 0.9, vol, s.lead === 'triangle' ? 0.02 : 0.005);
+        if (s.echo) this.tone(s.lead, midi, t + this.stepDur * 3, this.stepDur * n.len * 0.8, vol * 0.35, 0.02);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- public API
+
+let musicBus: GainNode | null = null;
+let current: { id: string; player: Player } | null = null;
+let visibilityHooked = false;
+const MUSIC_VOLUME = 0.5;
+const DUCKED_VOLUME = 0.15;
+
+function bus(): { ctx: AudioContext; out: GainNode } | null {
+  const a = audioOut();
+  if (!a) return null;
+  if (!musicBus) {
+    musicBus = a.ctx.createGain();
+    musicBus.gain.value = MUSIC_VOLUME;
+    musicBus.connect(a.master);
+  }
+  if (!visibilityHooked) {
+    visibilityHooked = true;
+    // Don't keep playing (or let the scheduler fall behind) while the tab is hidden.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) void a.ctx.suspend();
+      else void a.ctx.resume();
+    });
+  }
+  return { ctx: a.ctx, out: musicBus };
+}
+
+/** Start a song by id ('title', 'map', 'ending', 'w2-3', 'boss-4'...). Keeps playing if it is already on. */
+export function playMusic(id: string): void {
+  if (current?.id === id) return;
+  stopMusic(0.3);
+  const song = songFor(id);
+  const b = bus();
+  if (!song || !b) return;
+  const player = new Player(b.ctx, b.out, song);
+  player.start();
+  current = { id, player };
+  duckMusic(false);
+}
+
+/** Which song is playing, if any (for debugging). */
+export function currentMusicId(): string | null {
+  return current?.id ?? null;
+}
+
+export function stopMusic(fade = 0.4): void {
+  current?.player.stop(fade);
+  current = null;
+}
+
+/** Turn the music down (while paused) or back up. */
+export function duckMusic(ducked: boolean): void {
+  const a = audioOut();
+  if (!a || !musicBus) return;
+  const t = a.ctx.currentTime;
+  musicBus.gain.cancelScheduledValues(t);
+  musicBus.gain.setValueAtTime(musicBus.gain.value, t);
+  musicBus.gain.linearRampToValueAtTime(ducked ? DUCKED_VOLUME : MUSIC_VOLUME, t + 0.2);
+}

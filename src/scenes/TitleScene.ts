@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { playMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { sfx, unlockAudio } from '../audio';
 
@@ -51,6 +52,7 @@ export class TitleScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown-ENTER', go);
     this.input.on('pointerdown', go);
     this.cameras.main.fadeIn(300);
+    playMusic('title');
   }
 
   update(_t: number, delta: number): void {

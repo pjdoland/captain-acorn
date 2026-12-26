@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { duckMusic } from '../music';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { makeButton } from '../ui';
 import { isMuted, toggleMute } from '../audio';
@@ -9,6 +10,7 @@ export class PauseScene extends Phaser.Scene {
   }
 
   create(): void {
+    duckMusic(true);
     this.add.rectangle(0, 0, GAME_W, GAME_H, 0x0f172a, 0.6).setOrigin(0).setInteractive();
     this.add.text(GAME_W / 2, 120, 'Paused', textStyle(64, '#fde047')).setOrigin(0.5);
     makeButton(this, GAME_W / 2, 240, 'Keep Playing', () => this.resume());
@@ -29,11 +31,13 @@ export class PauseScene extends Phaser.Scene {
   }
 
   private resume(): void {
+    duckMusic(false);
     this.scene.resume('Level');
     this.scene.stop();
   }
 
   private toMap(): void {
+    duckMusic(false);
     this.scene.stop('Level');
     this.scene.start('Map');
   }
