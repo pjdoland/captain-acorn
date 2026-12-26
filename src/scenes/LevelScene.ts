@@ -322,6 +322,16 @@ export class LevelScene extends Phaser.Scene {
     this.physics.add.collider(this.acorns, this.layer, (a, t) => this.onAcornTile(a as Sprite, t as Phaser.Tilemaps.Tile));
     this.physics.add.overlap(this.acorns, this.enemies, (a, e) => this.onAcornEnemy(a as Sprite, e as Enemy));
     this.physics.add.overlap(p, this.pickups, (_p, item) => this.onPickup(item as Sprite));
+    // Shooting a heart with an acorn collects it (handy when it's out of reach). Other pickups ignore acorns.
+    this.physics.add.overlap(
+      this.acorns,
+      this.pickups,
+      (a, item) => {
+        this.popAcorn(a as Sprite);
+        this.onPickup(item as Sprite);
+      },
+      (a, item) => (a as Sprite).active && (item as Sprite).getData('type') === 'heart',
+    );
     this.physics.add.collider(this.burst, this.layer);
     this.physics.add.overlap(p, this.burst, (_p, item) => this.onPickup(item as Sprite));
     this.physics.add.overlap(p, this.checkpoints, (_p, cp) => this.onCheckpoint(cp as Phaser.GameObjects.Zone));
