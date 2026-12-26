@@ -74,6 +74,21 @@ Enemies: mummies (the first stomp unwraps them), scarab beetles, robo vultures.
 - Falling off the screen costs a heart and returns you to the checkpoint.
 - Short levels (1 to 3 minutes each).
 
+### Difficulty
+
+Chosen with the button at the top left of the world map (or Tab). Easy is the rules above.
+
+| | Easy | Medium | Hard |
+|---|---|---|---|
+| Hearts | 3 | 3 | 2 |
+| Enemy speed | normal | 1.25x | 1.5x |
+| Boss health | normal | +30% | +60% |
+| Boss dizzy time | 3.2 s | 2.5 s | 1.9 s |
+| Boss shots | normal | faster, more often | fastest, most often |
+| Safe time after a hit | 1.5 s | 1.3 s | 1.0 s |
+| Checkpoints refill hearts | yes | yes | no |
+| Out of hearts | last checkpoint | last checkpoint | start of the level |
+
 ## Look and Sound
 
 - **Cartoony and bright.** Start with code-drawn placeholder shapes, swap in real sprites later (possibly Evan's drawings).

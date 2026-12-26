@@ -11,6 +11,7 @@ export function makeButton(
   onClick: () => void,
   color = 0x22c55e,
   width = 300,
+  scale = 1,
 ): Phaser.GameObjects.Container {
   const g = scene.add.graphics();
   g.fillStyle(0x1e293b, 1).fillRoundedRect(-width / 2 - 4, -36, width + 8, 76, 22);
@@ -20,8 +21,9 @@ export function makeButton(
   const c = scene.add.container(x, y, [g, t]);
   c.setSize(width, 64);
   c.setInteractive({ useHandCursor: true });
-  c.on('pointerover', () => c.setScale(1.06));
-  c.on('pointerout', () => c.setScale(1));
+  c.setScale(scale);
+  c.on('pointerover', () => c.setScale(scale * 1.06));
+  c.on('pointerout', () => c.setScale(scale));
   c.on('pointerdown', () => {
     sfx.select();
     onClick();

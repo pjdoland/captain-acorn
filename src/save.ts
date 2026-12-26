@@ -3,12 +3,14 @@ export interface SaveData {
   best: Record<string, number>;
   muted: boolean;
   lastPlayed: number;
+  /** 'easy' | 'medium' | 'hard' (see difficulty.ts). */
+  difficulty: string;
 }
 
 const KEY = 'captain-acorn-save-v1';
 
 function defaults(): SaveData {
-  return { unlocked: 0, best: {}, muted: false, lastPlayed: 0 };
+  return { unlocked: 0, best: {}, muted: false, lastPlayed: 0, difficulty: 'easy' };
 }
 
 export function loadSave(): SaveData {

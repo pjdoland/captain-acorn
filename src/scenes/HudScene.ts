@@ -22,7 +22,8 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     this.hearts = [];
     this.icons = [];
-    for (let i = 0; i < 3; i++) this.hearts.push(this.add.image(28 + i * 32, 30, 'heart'));
+    const lvl = this.scene.get('Level') as LevelScene;
+    for (let i = 0; i < lvl.diff.maxHearts; i++) this.hearts.push(this.add.image(28 + i * 32, 30, 'heart'));
     this.add.image(140, 30, 'chain');
     this.chainText = this.add.text(160, 30, '0', textStyle(26)).setOrigin(0, 0.5);
 

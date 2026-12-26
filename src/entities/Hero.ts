@@ -29,7 +29,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
   private nextBubble = 0;
   facing = 1;
   hearts = 3;
-  readonly maxHearts = 3;
+  maxHearts = 3;
   fuel = 100;
   sneaking = false;
   jetting = false;
@@ -55,6 +55,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     level.add.existing(this);
     level.physics.add.existing(this);
     this.kind = kind;
+    this.maxHearts = this.hearts = level.diff.maxHearts;
     this.underwater = !!level.def.water;
     this.setTexture(`${this.skin}-0`);
     if (this.underwater) this.body.setGravityY(WATER_GRAVITY_CANCEL);
@@ -228,7 +229,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     // Sneaking only gets Cat past lasers; enemies can still hurt her.
     if (now < this.invulnUntil || now < this.bounceGraceUntil || this.frozen) return false;
     this.hearts--;
-    this.invulnUntil = now + 1500;
+    this.invulnUntil = now + this.level.diff.invulnMs;
     this.knockUntil = now + 300;
     const dir = this.x < fromX ? -1 : 1;
     this.setVelocity(dir * 260, this.underwater ? -320 * WATER_KNOCK_UP : -320);
@@ -253,6 +254,6 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.setVisible(true);
     this.body.setEnable(true);
     this.springing = false;
-    this.invulnUntil = this.level.clock + 1500;
+    this.invulnUntil = this.level.clock + this.level.diff.invulnMs;
   }
 }

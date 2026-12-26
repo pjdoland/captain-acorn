@@ -9,6 +9,7 @@ import { Controls, resetTouch } from '../controls';
 import { HERO_KINDS, type HeroKind } from '../heroes';
 import { sfx, toggleMute } from '../audio';
 import { recordLevel } from '../save';
+import { difficultySettings, type DifficultySettings } from '../difficulty';
 
 type Sprite = Phaser.Physics.Arcade.Sprite;
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
@@ -36,6 +37,8 @@ export class LevelScene extends Phaser.Scene {
   finished = false;
   /** Level clock in ms. Starts at 0 each level and only advances while the level is running (not while paused). */
   clock = 0;
+  /** Settings for the chosen difficulty, read when the level starts. */
+  diff: DifficultySettings = difficultySettings();
 
   puffs!: Emitter;
   sparks!: Emitter;
@@ -58,6 +61,7 @@ export class LevelScene extends Phaser.Scene {
   private worldW = 0;
   private worldH = 0;
   private respawn = { x: 0, y: 0 };
+  private startPoint = { x: 0, y: 0 };
   private nextJetSound = 0;
   private nextZap = 0;
   private startKind: HeroKind = 'acorn';
@@ -71,6 +75,7 @@ export class LevelScene extends Phaser.Scene {
     this.levelIndex = Phaser.Math.Clamp(data?.index ?? 0, 0, LEVELS.length - 1);
     this.startKind = data?.kind ?? 'acorn';
     this.clock = 0;
+    this.diff = difficultySettings();
     this.chainsGot = 0;
     this.chainsTotal = 0;
     this.finished = false;
@@ -201,6 +206,7 @@ export class LevelScene extends Phaser.Scene {
         switch (ch) {
           case 'S':
             this.respawn = { x: px, y: floor - 24 };
+            this.startPoint = { ...this.respawn };
             break;
           case 'c':
           case 'h':
@@ -461,7 +467,7 @@ export class LevelScene extends Phaser.Scene {
     zone.setData('on', true);
     flag.setTexture('flag-on');
     this.respawn = { x: flag.x, y: flag.y + 8 };
-    this.player.hearts = this.player.maxHearts;
+    if (this.diff.checkpointRefill) this.player.hearts = this.player.maxHearts;
     sfx.checkpoint();
     this.sparks.explode(14, flag.x, flag.y - 20);
   }
@@ -571,6 +577,7 @@ export class LevelScene extends Phaser.Scene {
    * touch and breaks on walls. The texture should point right; it is rotated to face where it flies.
    */
   fireProjectile(key: string, x: number, y: number, tx: number, ty: number, speed: number): void {
+    speed *= this.diff.projectileSpeed;
     const o = this.hazards.create(x, y, key) as Sprite;
     (o.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
     const a = Phaser.Math.Angle.Between(x, y, tx, ty);
@@ -637,6 +644,14 @@ export class LevelScene extends Phaser.Scene {
     sfx.oops();
     this.time.delayedCall(800, () => {
       p.hearts = p.maxHearts;
+      // Hard: back to the start of the level, and the checkpoints have to be reached again.
+      if (this.diff.restartOnOut) {
+        this.respawn = { ...this.startPoint };
+        for (const z of this.checkpoints.getChildren()) {
+          z.setData('on', false);
+          (z.getData('flag') as Phaser.GameObjects.Image).setTexture('flag-off');
+        }
+      }
       this.respawnPlayer();
     });
   }

@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { playMusic } from '../music';
+import { makeButton } from '../ui';
+import { DIFFICULTIES, DIFFICULTY, getDifficulty, setDifficulty } from '../difficulty';
 import { GAME_W, GAME_H, textStyle } from '../constants';
 import { LEVELS, WORLD_NAMES, chainCount, type WorldId, type BossKind } from '../levels';
 import { loadSave, writeSave, totalChains } from '../save';
@@ -23,6 +25,7 @@ export class MapScene extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Image;
   private info!: Phaser.GameObjects.Text;
   private leaving = false;
+  private diffButton?: Phaser.GameObjects.Container;
 
   constructor() {
     super('Map');
@@ -105,8 +108,26 @@ export class MapScene extends Phaser.Scene {
       writeSave(save);
       this.scene.restart({ select: this.sel });
     });
+    this.drawDifficulty();
+    kb.on('keydown-TAB', (e: KeyboardEvent) => {
+      e.preventDefault();
+      this.cycleDifficulty();
+    });
     this.cameras.main.fadeIn(250);
     playMusic('map');
+  }
+
+  /** Difficulty button (top left): tap it or press Tab to cycle Easy, Medium, Hard. */
+  private drawDifficulty(): void {
+    this.diffButton?.destroy();
+    const d = DIFFICULTY[getDifficulty()];
+    this.diffButton = makeButton(this, 96, 34, d.label, () => this.cycleDifficulty(), d.color, 150, 0.72);
+  }
+
+  private cycleDifficulty(): void {
+    const next = DIFFICULTIES[(DIFFICULTIES.indexOf(getDifficulty()) + 1) % DIFFICULTIES.length];
+    setDifficulty(next);
+    this.drawDifficulty();
   }
 
   private select(i: number, withSound: boolean): void {

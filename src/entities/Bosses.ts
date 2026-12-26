@@ -47,6 +47,25 @@ export abstract class Boss extends Phaser.Physics.Arcade.Sprite {
     return this.body.blocked.down;
   }
 
+  /** Difficulty: speed multiplier for boss movement. */
+  protected get spd(): number {
+    return this.level.diff.bossSpeed;
+  }
+
+  /** Difficulty: how long the boss stays dizzy. */
+  protected get restMs(): number {
+    return this.level.diff.bossRestMs;
+  }
+
+  /** Difficulty: scale a time between shots. */
+  protected shotGap(ms: number): number {
+    return ms * this.level.diff.shotDelay;
+  }
+
+  protected setHp(base: number): void {
+    this.hp = this.maxHp = Math.round(base * this.level.diff.bossHp);
+  }
+
   protected setMode(mode: string, duration = 0): void {
     this.mode = mode;
     this.modeUntil = this.level.clock + duration;
@@ -126,7 +145,7 @@ export class RobotTurkey extends Boss {
   constructor(level: LevelScene, x: number, y: number) {
     super(level, x, y, `turkey-${TURKEY_FEATHERS}`);
     this.body.setSize(72, 96).setOffset(28, 32);
-    this.hp = this.maxHp = 8;
+    this.setHp(8);
     this.setMode('intro', 1400);
     sfx.gobble();
   }
@@ -180,10 +199,10 @@ export class RobotTurkey extends Boss {
         break;
       case 'strut':
         this.faceplayer();
-        b.setVelocityX(this.dir * 70);
+        b.setVelocityX(this.dir * 70 * this.spd);
         if (time > this.nextShot && this.feathers > 0) {
           this.shootFeather(time, this.angleToPlayer());
-          this.nextShot = time + 900;
+          this.nextShot = time + this.shotGap(900);
         }
         if (time > this.modeUntil) this.setMode('windup', 700);
         break;
@@ -193,11 +212,11 @@ export class RobotTurkey extends Boss {
         if (time > this.modeUntil) this.setMode('charge', 2600);
         break;
       case 'charge':
-        b.setVelocityX(this.dir * 420);
+        b.setVelocityX(this.dir * 420 * this.spd);
         if (b.blocked.left || b.blocked.right || time > this.modeUntil) {
           this.level.cameras.main.shake(250, 0.012);
           sfx.bonk();
-          this.setMode('tired', 3200);
+          this.setMode('tired', this.restMs);
         }
         break;
       case 'tired':
@@ -239,7 +258,7 @@ export class Crocodile extends Boss {
   constructor(level: LevelScene, x: number, y: number) {
     super(level, x, y, 'bigcroc');
     this.body.setSize(160, 72).setOffset(20, 38);
-    this.hp = this.maxHp = 10;
+    this.setHp(10);
     this.setMode('intro', 1600);
     sfx.roar();
   }
@@ -272,7 +291,7 @@ export class Crocodile extends Boss {
         break;
       case 'walk':
         this.faceplayer();
-        b.setVelocityX(this.dir * 90);
+        b.setVelocityX(this.dir * 90 * this.spd);
         if (time > this.modeUntil) this.setMode('windup', 800);
         break;
       case 'windup':
@@ -281,11 +300,11 @@ export class Crocodile extends Boss {
         if (time > this.modeUntil) this.setMode('lunge', 1400);
         break;
       case 'lunge':
-        b.setVelocityX(this.dir * 460);
+        b.setVelocityX(this.dir * 460 * this.spd);
         if (b.blocked.left || b.blocked.right || time > this.modeUntil) {
           this.level.cameras.main.shake(250, 0.012);
           sfx.bonk();
-          this.setMode('tired', 3200);
+          this.setMode('tired', this.restMs);
         }
         break;
       case 'tired':
@@ -325,7 +344,7 @@ export class RoboShark extends Boss {
     // When dizzy it sinks gently (world gravity 1300 minus 1000).
     this.body.setGravityY(-1000);
     this.cruiseY = y;
-    this.hp = this.maxHp = 10;
+    this.setHp(10);
     this.setMode('intro', 1600);
     sfx.chomp();
   }
@@ -356,7 +375,7 @@ export class RoboShark extends Boss {
       sfx.chomp();
     } else if (mode === 'charge') {
       const a = Phaser.Math.Angle.Between(this.x, this.y, p.x, p.y);
-      this.body.setVelocity(Math.cos(a) * 430, Math.sin(a) * 430);
+      this.body.setVelocity(Math.cos(a) * 430 * this.spd, Math.sin(a) * 430 * this.spd);
       this.dir = Math.cos(a) < 0 ? -1 : 1;
     } else if (mode === 'summon') {
       this.level.summon('fish');
@@ -379,11 +398,11 @@ export class RoboShark extends Boss {
       case 'cruise':
         if (b.blocked.left) this.dir = 1;
         else if (b.blocked.right) this.dir = -1;
-        b.setVelocity(this.dir * 120, (this.cruiseY - this.y) * 1.5 + bob);
+        b.setVelocity(this.dir * 120 * this.spd, (this.cruiseY - this.y) * 1.5 + bob);
         // Only shoots when facing the hero, so teeth come out of its mouth toward them.
         if (time > this.nextShot && this.teeth > 0 && Math.sign(this.level.player.x - this.x) === this.dir) {
           this.shootTooth(time);
-          this.nextShot = time + 1100;
+          this.nextShot = time + this.shotGap(1100);
         }
         if (time > this.modeUntil) this.setMode('aim', 700);
         break;
@@ -397,7 +416,7 @@ export class RoboShark extends Boss {
           this.level.cameras.main.shake(250, 0.012);
           sfx.bonk();
           b.setVelocity(0, 0);
-          this.setMode('tired', 3200);
+          this.setMode('tired', this.restMs);
         }
         break;
       case 'tired':
@@ -430,7 +449,7 @@ export class RoboSphinx extends Boss {
   constructor(level: LevelScene, x: number, y: number) {
     super(level, x, y, 'sphinx');
     this.body.setSize(150, 96).setOffset(20, 44);
-    this.hp = this.maxHp = 12;
+    this.setHp(12);
     this.setMode('intro', 1600);
     sfx.roar();
   }
@@ -463,7 +482,7 @@ export class RoboSphinx extends Boss {
         break;
       case 'walk':
         this.faceplayer();
-        b.setVelocityX(this.dir * 70);
+        b.setVelocityX(this.dir * 70 * this.spd);
         if (time > this.modeUntil) this.setMode('glow', 800);
         break;
       case 'glow':
@@ -477,7 +496,7 @@ export class RoboSphinx extends Boss {
           this.level.fireProjectile('orb', this.x + this.dir * 39, this.y - 32, p.x, p.y, 230);
           sfx.zap();
           this.shots--;
-          this.nextShot = time + 450;
+          this.nextShot = time + this.shotGap(450);
         } else if (this.shots === 0 && time > this.nextShot) {
           this.setMode('pounce');
         }
@@ -487,7 +506,7 @@ export class RoboSphinx extends Boss {
           b.setVelocityX(0);
           this.level.cameras.main.shake(220, 0.014);
           sfx.stomp();
-          this.setMode('tired', 3200);
+          this.setMode('tired', this.restMs);
         }
         break;
       case 'tired':

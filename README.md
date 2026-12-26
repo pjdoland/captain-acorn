@@ -26,7 +26,7 @@ Open the URL Vite prints (http://localhost:5173). `npm run dev` also listens on 
 | Pause | Esc or P | II button |
 | Mute | M | Pause menu |
 
-On the world map, grown-ups can press **U** to unlock every level.
+On the world map, the button at the top left (or **Tab**) switches between **Easy**, **Medium** and **Hard** (Easy is the default; see PLAN.md for what changes). Grown-ups can press **U** to unlock every level.
 
 ## Developer notes
 

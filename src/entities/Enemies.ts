@@ -93,7 +93,7 @@ export class Walker extends Enemy {
     const spec = WALKERS[kind];
     super(level, x, y, `${spec.anim.split('-')[0]}-0`);
     this.spec = spec;
-    this.speed = spec.speed;
+    this.speed = spec.speed * level.diff.enemySpeed;
     this.hp = spec.hp;
   }
 
@@ -109,7 +109,7 @@ export class Walker extends Enemy {
     if (weak && !this.weakened) {
       this.weakened = true;
       this.play(weak.anim);
-      this.speed = weak.speed;
+      this.speed = weak.speed * this.level.diff.enemySpeed;
       this.level.sparks.explode(10, this.x, this.y - 8);
       sfx.bonk();
     }
@@ -177,14 +177,15 @@ export class Flyer extends Enemy {
       case 'patrol': {
         if (this.x > this.baseX + 110) this.dir = -1;
         else if (this.x < this.baseX - 110) this.dir = 1;
-        this.setVelocity(this.dir * 70, Math.sin(now / 300) * 30);
+        const m = this.level.diff.enemySpeed;
+        this.setVelocity(this.dir * 70 * m, Math.sin(now / 300) * 30);
         const dx = p.x - this.x;
         const dy = p.y - this.y;
         if (now > this.nextDive && Math.abs(dx) < 150 && dy > 40 && dy < 360 && !p.frozen) {
           this.mode = 'dive';
           this.diveUntil = now + 1100;
           const a = Phaser.Math.Angle.Between(this.x, this.y, p.x, p.y);
-          this.setVelocity(Math.cos(a) * 240, Math.sin(a) * 240);
+          this.setVelocity(Math.cos(a) * 240 * m, Math.sin(a) * 240 * m);
           this.dir = dx < 0 ? -1 : 1;
         }
         break;
@@ -197,7 +198,7 @@ export class Flyer extends Enemy {
         if (this.y <= this.baseY) {
           this.y = this.baseY;
           this.mode = 'patrol';
-          this.nextDive = now + 2000;
+          this.nextDive = now + 2000 / this.level.diff.enemySpeed;
         }
         break;
     }
