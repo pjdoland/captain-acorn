@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { GAME_W, GAME_H } from '../constants';
+import { WIPE_MS, irisMaxRadius, irisDuration } from '../timing';
 
 type Point = { x: number; y: number };
 type Center = Point | (() => Point);
 
-const WIPE_MS = 400;
 /** If nothing opens the iris this long after a scene change, it opens by itself, so the screen never stays black. */
 const FAILSAFE_MS = 900;
 
@@ -90,7 +90,7 @@ export class WipeScene extends Phaser.Scene {
     this.tween = this.tweens.add({
       targets: t,
       r: to,
-      duration: WIPE_MS * (Math.abs(to - from) / Math.max(1, this.maxRadius())),
+      duration: irisDuration(from, to, this.maxRadius()),
       ease: to < from ? 'Quad.easeIn' : 'Quad.easeOut',
       onUpdate: () => {
         this.radius = t.r;
@@ -110,7 +110,7 @@ export class WipeScene extends Phaser.Scene {
 
   private maxRadius(): number {
     const { x, y } = this.point();
-    return Math.hypot(Math.max(x, GAME_W - x), Math.max(y, GAME_H - y)) + 8;
+    return irisMaxRadius(x, y);
   }
 
   private draw(): void {

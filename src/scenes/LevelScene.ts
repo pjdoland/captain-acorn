@@ -12,8 +12,10 @@ import { recordLevel, type LevelResult } from '../save';
 import { addBackdrop, backdropKey, scrollBackdrop, type LiveLayer } from '../backdrop';
 import { Seesaw } from '../entities/Seesaw';
 import { difficultySettings, type DifficultySettings } from '../difficulty';
-import { EDGE_LEFT, EDGE_RIGHT, EDGE_UNDER, TOP_EDGES, FILL_EDGES, FILL_VARIANTS, rng, baseScale } from '../draw';
-import { CHAIN_GLINT_FRAMES, type DecalTheme } from '../artScenes';
+import { baseScale } from '../draw';
+import { CHAIN_GLINT_FRAMES } from '../artScenes';
+import { tallySchedule } from '../timing';
+import { T_PLATFORM, T_DIRT, T_CRACKED, mapData, tilesetKey, decalTheme, decalPlacements, heroForTile } from '../terrain';
 import { ensureMenuArt, heroKey } from '../artMenu';
 import { irisClose, irisOpen } from './WipeScene';
 
@@ -27,15 +29,9 @@ const PROJECTILE_HITBOX: Record<string, [number, number]> = { feather: [32, 12],
 
 const DIRT_TINT: Record<WorldId, number> = { 1: 0xc08457, 2: 0xfcd34d, 3: 0xfef3c7, 4: 0xfde68a };
 
-/** Tile indexes in each world's tileset (edge variants of the ground come after these: see autoTiles). */
-const T_PLATFORM = 2;
-/** Decal kinds per theme (see DECALS in artScenes). */
-const DECAL_KINDS = 4;
 /** Height of a checkpoint cloth's top above the floor, lowered and raised. */
 const CLOTH_LOW = 26;
 const CLOTH_HIGH = 61;
-const T_DIRT = 3;
-const T_CRACKED = 4;
 
 export class LevelScene extends Phaser.Scene {
   levelIndex = 0;
@@ -207,18 +203,9 @@ export class LevelScene extends Phaser.Scene {
 
 
   private createMap(rows: string[]): void {
-    const data = rows.map((r, y) =>
-      Array.from(r, (ch, x) => {
-        if (ch === '#') return this.terrainFrame(rows, x, y);
-        if (ch === '=') return T_PLATFORM;
-        if (ch === 'D') return T_DIRT;
-        if (ch === 'X') return T_CRACKED;
-        return -1;
-      }),
-    );
+    const data = mapData(rows, this.levelIndex);
     const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
-    const tilesetKey = this.def.theme === 'ship' ? 'tilesship' : `tiles${this.def.world}`;
-    const tiles = map.addTilesetImage('tiles', tilesetKey, TILE, TILE, 0, 0)!;
+    const tiles = map.addTilesetImage('tiles', tilesetKey(this.def), TILE, TILE, 0, 0)!;
     this.layer = map.createLayer(0, tiles, 0, 0)!;
     this.layer.setDepth(2);
     // Everything solid collides: the plain frames, dirt, cracked rock and every edge variant.
@@ -232,25 +219,6 @@ export class LevelScene extends Phaser.Scene {
     if (new URLSearchParams(window.location.search).has('debug')) {
       this.physics.world.createDebugGraphic();
     }
-  }
-
-  /**
-   * Which ground frame a '#' cell uses: a top (open above) or a fill, picked by which sides are open,
-   * so platform ends and pit walls get rims and rounded corners. Plain fill gets a random variant.
-   */
-  private terrainFrame(rows: string[], x: number, y: number): number {
-    const solid = (cx: number, cy: number) => {
-      if (cx < 0 || cx >= rows[0].length || cy >= rows.length) return true;
-      if (cy < 0) return false;
-      return '#DX'.includes(rows[cy][cx]);
-    };
-    const top = !(y > 0 && rows[y - 1][x] === '#');
-    const mask = (solid(x - 1, y) ? 0 : EDGE_LEFT) | (solid(x + 1, y) ? 0 : EDGE_RIGHT) | (solid(x, y + 1) ? 0 : EDGE_UNDER);
-    if (top) return TOP_EDGES + mask;
-    if (mask) return FILL_EDGES + mask;
-    const h = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(this.levelIndex + 1, 83492791)) >>> 0;
-    const pick = h % 3;
-    return pick === 0 ? FILL_EDGES : FILL_VARIANTS[pick - 1];
   }
 
   private createEffects(): void {
@@ -509,26 +477,9 @@ export class LevelScene extends Phaser.Scene {
    * keep clear of pickups, signs, flags and other things placed in the level.
    */
   private createDecals(rows: string[]): void {
-    const theme: DecalTheme = this.def.theme ?? (['city', 'playground', 'reef', 'desert'] as const)[this.def.world - 1];
-    const kinds = DECAL_KINDS;
-    const r = rng(9173 + this.levelIndex * 7919);
-    const clear = (x: number, y: number) => y < 0 || x < 0 || x >= rows[0].length || '.bakmspj'.includes(rows[y][x]);
-    let last = -10;
-    for (let y = 1; y < rows.length; y++) {
-      for (let x = 1; x < rows[y].length - 1; x++) {
-        const roll = r();
-        if (rows[y][x] !== '#' || rows[y - 1][x] === '#' || x - last < 3 || roll > 0.13) continue;
-        // Only on flat ground with nothing placed just above or beside.
-        if (rows[y][x - 1] !== '#' || rows[y][x + 1] !== '#') continue;
-        let ok = true;
-        for (let dx = -2; dx <= 2 && ok; dx++) ok = clear(x + dx, y - 1) && clear(x + dx, y - 2);
-        if (!ok) continue;
-        const frame = `${theme}-${Math.floor(r() * kinds)}`;
-        const d = this.add.image(x * TILE + TILE / 2 + (r() - 0.5) * 10, y * TILE + 3, 'decals', frame).setOrigin(0.5, 1).setDepth(1.5);
-        if (r() < 0.5) d.setFlipX(true);
-        last = x;
-      }
-      last = -10;
+    for (const d of decalPlacements(rows, this.levelIndex, decalTheme(this.def))) {
+      const img = this.add.image(d.x, d.y, 'decals', d.frame).setOrigin(0.5, 1).setDepth(1.5);
+      if (d.flip) img.setFlipX(true);
     }
   }
 
@@ -746,9 +697,8 @@ export class LevelScene extends Phaser.Scene {
     const fx = dir > 0 ? b.right + 4 : b.left - 4;
     const L = this.layer;
     for (const y of [b.bottom - 4, b.top + 6]) {
-      const t = L.getTileAtWorldXY(fx, y);
-      if (t?.index === T_DIRT) return 'dog';
-      if (t?.index === T_CRACKED) return 'acorn';
+      const need = heroForTile(L.getTileAtWorldXY(fx, y)?.index);
+      if (need) return need;
     }
     // A wall too tall to jump (4+ tiles above the feet) with open space on top: Acorn's jetpack.
     if (!this.def.water && p.onGround) {
@@ -1348,31 +1298,24 @@ export class LevelScene extends Phaser.Scene {
       this.tweens.add({ targets: gem, x: slotX[2], alpha: 1, duration: 260, ease: 'Back.easeOut', onComplete: () => burst(slotX[2], 14) });
       sfx.secret();
     };
-    const tallyStart = 350;
-    const tickMs = this.chainsGot > 0 ? Math.min(90, 700 / this.chainsGot) : 0;
-    for (let i = 1; i <= this.chainsGot; i++) {
-      at(tallyStart + i * tickMs, () => {
+    const plan = tallySchedule(this.chainsGot, !!callout, perfect, this.secretFound);
+    plan.ticks.forEach((ms, n) => {
+      const i = n + 1;
+      at(ms, () => {
         count.setText(`${i} / ${this.chainsTotal}`);
         pop(chain, 2);
         sfx.chain(Math.min(i, 8));
       });
-    }
-    let t = tallyStart + this.chainsGot * tickMs + 200;
-    if (callout) {
-      at(t, () => {
+    });
+    if (callout && plan.callout !== null) {
+      at(plan.callout, () => {
         callout.setVisible(true);
         pop(callout, 1);
       });
     }
-    if (perfect) {
-      at(t, () => showCrown(true));
-      t += 450;
-    }
-    if (this.secretFound) {
-      at(t, () => showGem(true));
-      t += 300;
-    }
-    at(t, () => (done = true));
+    if (plan.crown !== null) at(plan.crown, () => showCrown(true));
+    if (plan.gem !== null) at(plan.gem, () => showGem(true));
+    at(plan.done, () => (done = true));
 
     /** Jump to the end of the tally (a tap while it runs). */
     const skip = () => {
