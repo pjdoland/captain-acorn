@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { addBackdrop, scrollBackdrop, type LiveLayer } from '../backdrop';
 import { playMusic } from '../music';
 import { GAME_W, textStyle } from '../constants';
-import { sfx, unlockAudio } from '../audio';
+import { sfx, unlockAudio, audioOut, isMuted } from '../audio';
 import { baseScale } from '../draw';
 import { ensureLogo, ensureGroundStrip } from '../artUi';
 import { ensureMenuArt, heroKey, addMenuImage } from '../artMenu';
@@ -15,6 +15,8 @@ export class TitleScene extends Phaser.Scene {
   private layers: LiveLayer[] = [];
   private pan = 0;
   private leaving = false;
+  /** True while the browser still blocks sound: the first tap then only starts the title music. */
+  private soundLocked = false;
 
   constructor() {
     super('Title');
@@ -31,6 +33,7 @@ export class TitleScene extends Phaser.Scene {
     const logoBase = baseScale(this, 'logo');
     const logo = this.add.image(GAME_W / 2, 118, 'logo').setScale(logoBase);
     this.tweens.add({ targets: logo, scale: logoBase * 1.04, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.add.text(GAME_W / 2, 226, 'by Evan M.', textStyle(30, '#fde68a')).setOrigin(0.5);
 
     const heroes: [HeroKind, number, number][] = [
       ['dog', 220, 2],
@@ -55,9 +58,20 @@ export class TitleScene extends Phaser.Scene {
     this.tweens.add({ targets: hand, y: 268, scale: 1.15, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.add.text(GAME_W / 2 + 44, 294, 'SPACE', textStyle(18, '#e2e8f0')).setOrigin(0, 0.5);
 
+    const ctx = audioOut()?.ctx;
+    this.soundLocked = !!ctx && ctx.state !== 'running' && !isMuted();
     const go = () => {
       if (this.leaving) return;
       unlockAudio();
+      if (this.soundLocked) {
+        // Browsers keep sound off until the first tap or key press. Spend that first tap on starting
+        // the title music (with a happy bounce), so the song is heard before the game begins.
+        this.soundLocked = false;
+        playMusic('title');
+        sfx.chitter();
+        this.tweens.add({ targets: logo, angle: { from: -3, to: 0 }, duration: 400, ease: 'Back.easeOut' });
+        return;
+      }
       // The iris closes on Captain Acorn.
       if (!irisClose(this, { x: 320, y: GROUND_Y - 57 }, () => this.scene.start('Map'))) return;
       this.leaving = true;
