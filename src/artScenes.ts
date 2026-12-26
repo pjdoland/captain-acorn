@@ -1900,18 +1900,24 @@ function chainGlint(c: C): void {
     g.lineTo(bx + 10, 0);
     g.closePath();
     g.fill();
-    // keep only the parts over the chain and its medallion
+    // keep only the parts over the chain and its medallion (one combined mask)
+    const m = document.createElement('canvas');
+    m.width = 30;
+    m.height = 26;
+    const mg = m.getContext('2d')!;
+    mg.beginPath();
+    mg.moveTo(4, 3);
+    mg.bezierCurveTo(3, 22, 27, 22, 26, 3);
+    mg.lineWidth = 5;
+    mg.lineCap = 'round';
+    mg.strokeStyle = '#000';
+    mg.stroke();
+    mg.beginPath();
+    mg.arc(15, 20.5, 4.6, 0, TAU);
+    mg.fillStyle = '#000';
+    mg.fill();
     g.globalCompositeOperation = 'destination-in';
-    g.beginPath();
-    g.moveTo(4, 3);
-    g.bezierCurveTo(3, 22, 27, 22, 26, 3);
-    g.lineWidth = 5;
-    g.lineCap = 'round';
-    g.strokeStyle = '#000';
-    g.stroke();
-    g.beginPath();
-    g.arc(15, 20.5, 4.6, 0, TAU);
-    g.fill();
+    g.drawImage(m, 0, 0);
     c.drawImage(o, f * 30, 0);
   }
 }

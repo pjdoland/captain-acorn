@@ -512,6 +512,8 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.frozen = false;
     this.setVisible(true);
     this.body.setEnable(true);
+    // Sync the body to the new position now, so body.bottom is right before the next physics step.
+    this.body.reset(x, y);
     this.springing = false;
     this.wasOnGround = false;
     this.invulnUntil = this.level.clock + this.level.diff.invulnMs;
