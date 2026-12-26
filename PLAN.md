@@ -2,6 +2,21 @@
 
 A run-and-jump browser game designed with Evan (age 5).
 
+> **Status: this is the original design plan, kept for history.** The game has shipped and grown well beyond it. For how the game works today, see the [README](README.md) and the docs in [docs/](docs/): [ARCHITECTURE.md](docs/ARCHITECTURE.md), [ART.md](docs/ART.md), [LEVELS.md](docs/LEVELS.md) and [AUDIO.md](docs/AUDIO.md).
+>
+> What changed or shipped beyond this plan:
+>
+> - **The heroes have names:** the Robot Dog is **Captain Bones** and the Robot Cat is **Captain Catfood**. Their name pops up over their head when you switch to them.
+> - **Four worlds, not two:** World 3 (Underwater Reef, with swimming and the Robo Shark) and World 4 (Desert Pyramids, with the Robo Sphinx) were added, for 16 levels in all. The Crocodile is the World 2 boss rather than the last one.
+> - **Difficulty modes:** Easy, Medium and Hard (the table below is still accurate; the README has a fuller one).
+> - **Music:** synthesized chiptune with a theme per world, a variation per level, a remix per boss and a reprise after each boss.
+> - **Secrets and goals:** a hidden gem in every normal level, crowns for collecting every chain, gold stars for perfect worlds, and a level-complete tally card.
+> - **Art passes:** heroes, enemies, bosses, terrain, backgrounds and UI were all redrawn (still in code, with no image files): idle and cheer poses, freed animals popping out of beaten robots, boss intros and wind-ups, parallax backdrops with haze, a tomb and a sunken ship.
+> - **Polish:** iris-wipe transitions between screens, a wrong-hero nudge, an Easy pit-rescue bubble, a chain magnet, multi-touch controls with big touch zones, and an ending certificate.
+> - **Tooling:** levels are hand-written ASCII grids in `src/levels.ts` (not Tiled), the project layout differs from the "proposed" one below, the game is deployed to GitHub Pages, and there are unit and end-to-end tests.
+>
+> A few details below are out of date: the controls table (see the README for the full set of keys), the enemy-free start (it is 14 tiles, checked by the tests), and the questions at the end (the Dog's and Cat's names have been chosen).
+
 ## The Story
 
 The Crocodile wants every golden chain in town for himself. With his helper, the Robot Turkey, and an army of robot pigeons and baby crocs, he is snatching up all the golden Cuban link chains. Captain Acorn, a squirrel in robot armor, teams up with his robot Dog and robot Cat friends to get the chains back.
