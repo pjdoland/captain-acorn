@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, dirtTile, crackedTile, gradientSky, clouds, drawPalm, featherWing } from './draw';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, dirtTile, crackedTile, gradientSky, clouds, drawPalm, featherWing, autoTiles, TILESET_W, surfaceSunburst } from './draw';
 
 /* Placeholder art for World 3 (Underwater Reef) and World 4 (Desert Pyramids). */
 
@@ -327,10 +327,23 @@ function tilesWorld3(c: C): void {
     c.fill();
   }
   rock(32);
-  rrect(c, 65, 1, 30, 12, 6, '#f472b6', 2);
-  for (const x of [70, 78, 86]) circle(c, x, 7, 2, '#fbcfe8', 0);
+  // One-way platform: a shelf of orange coral, flat on top with bumpy lobes underneath.
+  c.beginPath();
+  c.moveTo(66, 2);
+  c.lineTo(94, 2);
+  c.quadraticCurveTo(96, 6, 93, 9);
+  c.quadraticCurveTo(91, 14, 86, 11);
+  c.quadraticCurveTo(82, 15, 77, 11);
+  c.quadraticCurveTo(72, 15, 68, 11);
+  c.quadraticCurveTo(63, 9, 66, 2);
+  c.closePath();
+  finish(c, '#fb923c', 2);
+  c.fillStyle = '#fdba74';
+  c.fillRect(68, 3.5, 24, 2.5);
+  for (const [x, y] of [[71, 8], [77, 7.5], [83, 8.5], [89, 7.5]]) circle(c, x, y, 1.3, '#c2410c', 0);
   dirtTile(c, 96, '#fef3c7', '#d6b36a', '#fffbeb');
   crackedTile(c, 128, '#94a3b8', '#334155');
+  autoTiles(c, { cap: '#fde68a', capDark: '#fcd34d', lip: 14, specks: ['#334155', '#64748b', '#1e293b'], fill: rock });
 }
 
 function tilesWorld4(c: C): void {
@@ -350,11 +363,24 @@ function tilesWorld4(c: C): void {
   c.fillStyle = '#fbbf24';
   c.fillRect(0, 6, 32, 3);
   bricks(32);
-  rrect(c, 65, 1, 30, 12, 3, '#d6a35c', 2);
-  line(c, 72, 4, 72, 11, '#92400e', 1.5);
-  line(c, 88, 4, 88, 11, '#92400e', 1.5);
+  // One-way platform: a chipped stone slab.
+  poly(c, [66, 3, 69, 1, 93, 1, 95, 4, 94, 12, 91, 13, 68, 13, 65, 11], '#c9b48f', 2);
+  c.fillStyle = 'rgba(255,255,255,0.4)';
+  c.fillRect(69, 3, 22, 2);
+  c.fillStyle = 'rgba(120,80,40,0.3)';
+  c.fillRect(67, 10, 26, 2);
+  c.strokeStyle = '#8a7350';
+  c.lineWidth = 1.2;
+  c.beginPath();
+  c.moveTo(82, 2);
+  c.lineTo(80, 7);
+  c.lineTo(83, 12);
+  c.stroke();
+  circle(c, 72, 8, 1, '#8a7350', 0);
+  circle(c, 89, 7, 1.2, '#8a7350', 0);
   dirtTile(c, 96, '#fde68a', '#d97706', '#fffbeb');
   crackedTile(c, 128, '#e7b768', '#92400e');
+  autoTiles(c, { cap: '#fcd34d', capDark: '#fbbf24', lip: 9, specks: ['#b7853e', '#92400e', '#fef3c7'] });
 }
 
 // ---------------------------------------------------------------- backgrounds
@@ -366,17 +392,8 @@ export function underwaterSky(c: C): void {
   g.addColorStop(1, '#1e3a8a');
   c.fillStyle = g;
   c.fillRect(0, 0, 960, 540);
-  // light rays
-  c.fillStyle = 'rgba(255,255,255,0.08)';
-  for (const x of [120, 340, 560, 780]) {
-    c.beginPath();
-    c.moveTo(x, 0);
-    c.lineTo(x + 70, 0);
-    c.lineTo(x + 170, 540);
-    c.lineTo(x + 60, 540);
-    c.closePath();
-    c.fill();
-  }
+  // light rays fanning out from a sunburst at the surface
+  surfaceSunburst(c, 330, 'rgba(255,255,255,0.08)');
   // surface shimmer
   c.fillStyle = 'rgba(255,255,255,0.35)';
   for (let x = 0; x < 960; x += 48) {
@@ -430,8 +447,8 @@ export function generateWorldArt(scene: Phaser.Scene): void {
   tex(scene, 'sphinx-glow', 190, 140, (c) => drawSphinx(c, 'glow'));
   tex(scene, 'sphinx-tired', 190, 140, (c) => drawSphinx(c, 'tired'));
 
-  tex(scene, 'tiles3', 160, 32, tilesWorld3);
-  tex(scene, 'tiles4', 160, 32, tilesWorld4);
+  tex(scene, 'tiles3', TILESET_W, 32, tilesWorld3);
+  tex(scene, 'tiles4', TILESET_W, 32, tilesWorld4);
 
   tex(scene, 'orb', 20, 20, (c) => {
     const g = c.createRadialGradient(10, 10, 1, 10, 10, 10);

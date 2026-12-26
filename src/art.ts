@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { HERO_KINDS, type HeroKind } from './heroes';
-import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds, drawTree, featherWing, roundRectPath } from './draw';
+import { type C, OUT, TAU, tex, finish, circle, ellipse, rrect, poly, line, rng, goldLink, star, dirtTile, crackedTile, gradientSky, clouds, drawTree, featherWing, roundRectPath, autoTiles, TILESET_W } from './draw';
 import { generateWorldArt, createWorldAnims } from './artWorlds';
 import { generateSceneArt } from './artScenes';
 import { generateUiArt } from './artUi';
@@ -438,6 +438,7 @@ function tilesWorld1(c: C): void {
   c.fillRect(64, 12, 32, 2);
   dirtTile(c, 96, '#c08457', '#8b5a2b', '#e0a872');
   crackedTile(c, 128, '#94a3b8', '#475569');
+  autoTiles(c, { cap: '#e2e8f0', capDark: '#94a3b8', lip: 11, specks: ['#7c2d12', '#9a3412', '#fdba74'] });
 }
 
 function tilesWorld2(c: C): void {
@@ -466,10 +467,21 @@ function tilesWorld2(c: C): void {
     c.fill();
   }
   soil(32);
-  rrect(c, 65, 1, 30, 12, 6, '#3b82f6', 2);
-  rrect(c, 69, 3, 20, 3, 1.5, '#93c5fd', 0);
+  // One-way platform: a wooden plank with bolts.
+  rrect(c, 65, 1, 30, 12, 3, '#d4a15a', 2);
+  c.fillStyle = 'rgba(255,255,255,0.35)';
+  c.fillRect(68, 3, 24, 2);
+  line(c, 69, 8, 79, 8, '#a16207', 1);
+  line(c, 82, 10, 91, 10, '#a16207', 1);
+  c.fillStyle = 'rgba(120,53,15,0.35)';
+  c.fillRect(66, 10, 28, 2);
+  for (const bx of [70, 90]) {
+    circle(c, bx, 6.5, 2, '#cbd5e1', 1);
+    line(c, bx - 1, 6.5, bx + 1, 6.5, '#475569', 0.8);
+  }
   dirtTile(c, 96, '#fcd34d', '#d97706', '#fef3c7');
   crackedTile(c, 128, '#cbd5e1', '#64748b');
+  autoTiles(c, { cap: '#4ade80', capDark: '#16a34a', lip: 15, specks: ['#78350f', '#a8a29e', '#b45309'], fill: soil });
 }
 
 // ---------------------------------------------------------------- backgrounds
@@ -525,8 +537,8 @@ export function generateArt(scene: Phaser.Scene): void {
   tex(scene, 'bigcroc-open', 200, 110, (c) => drawBigCroc(c, 'open'));
   tex(scene, 'bigcroc-tired', 200, 110, (c) => drawBigCroc(c, 'tired'));
 
-  tex(scene, 'tiles1', 160, 32, tilesWorld1);
-  tex(scene, 'tiles2', 160, 32, tilesWorld2);
+  tex(scene, 'tiles1', TILESET_W, 32, tilesWorld1);
+  tex(scene, 'tiles2', TILESET_W, 32, tilesWorld2);
   generateWorldArt(scene);
 
 
@@ -653,16 +665,48 @@ export function generateArt(scene: Phaser.Scene): void {
     rrect(c, 6, 2, 52, 7, 3.5, '#ef4444', 2);
   });
   tex(scene, 'laser', 32, 32, (c) => {
-    c.fillStyle = 'rgba(239,68,68,0.35)';
-    c.fillRect(9, 0, 14, 32);
-    c.fillStyle = 'rgba(248,113,113,0.85)';
-    c.fillRect(13, 0, 6, 32);
-    c.fillStyle = '#fee2e2';
-    c.fillRect(15, 0, 2, 32);
+    // A red beam with a dark outline and a zigzag down its core, so it reads as danger without relying on colour.
+    c.fillStyle = 'rgba(239,68,68,0.3)';
+    c.fillRect(6, 0, 20, 32);
+    c.fillStyle = 'rgba(69,10,10,0.85)';
+    c.fillRect(9, 0, 2, 32);
+    c.fillRect(21, 0, 2, 32);
+    c.fillStyle = 'rgba(239,68,68,0.92)';
+    c.fillRect(11, 0, 10, 32);
+    // the zigzag starts and ends at the centre, so the tiles join seamlessly
+    c.beginPath();
+    c.moveTo(16, 0);
+    c.lineTo(19.5, 4);
+    c.lineTo(12.5, 12);
+    c.lineTo(19.5, 20);
+    c.lineTo(12.5, 28);
+    c.lineTo(16, 32);
+    c.strokeStyle = '#fff1f2';
+    c.lineWidth = 2.2;
+    c.lineJoin = 'miter';
+    c.stroke();
   });
   tex(scene, 'laser-base', 36, 14, (c) => {
-    rrect(c, 2, 2, 32, 11, 4, '#475569', 2);
-    circle(c, 18, 7, 3, '#ef4444', 0);
+    // Emitter with red and dark hazard stripes.
+    c.save();
+    c.beginPath();
+    roundRectPath(c, 2, 2, 32, 11, 4);
+    c.clip();
+    c.fillStyle = '#334155';
+    c.fillRect(0, 0, 36, 14);
+    c.fillStyle = '#ef4444';
+    for (let x = -10; x < 40; x += 8) {
+      c.beginPath();
+      c.moveTo(x, 14);
+      c.lineTo(x + 4, 14);
+      c.lineTo(x + 12, 0);
+      c.lineTo(x + 8, 0);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+    rrect(c, 2, 2, 32, 11, 4, 'rgba(0,0,0,0)', 2);
+    circle(c, 18, 7, 3.5, '#fee2e2', 1.5);
   });
   tex(scene, 'sign', 44, 50, (c) => {
     rrect(c, 19, 26, 6, 24, 2, '#92400e', 2);
