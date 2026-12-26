@@ -5,6 +5,7 @@ import { HERO_INFO, type HeroKind } from '../heroes';
 import { sfx } from '../audio';
 import { HERO_COLOR } from '../art';
 import { textStyle } from '../constants';
+import { idleFrame } from '../timing';
 
 const JET_THRUST = 2700;
 const JET_MAX_UP = -300;
@@ -23,10 +24,6 @@ const CORNER_FORGIVE = 8;
 const LEDGE_FORGIVE = 10;
 /** Sneaking switches itself off this long after Cat has gone all the way through a laser. */
 const SNEAK_AUTO_OFF_MS = 1000;
-/** Standing still this long starts a little fidget (and again every FIDGET_EVERY after that). */
-const FIDGET_AFTER = 4000;
-const FIDGET_EVERY = 7000;
-const FIDGET_MS = 960;
 
 /**
  * The player. One physics body that changes "suit" between Captain Acorn, Captain Bones and Captain Catfood.
@@ -296,12 +293,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
       this.blinkUntil = time + 120;
       this.nextBlink = time + Phaser.Math.Between(3000, 5000);
     }
-    const idleFor = time - this.idleSince;
-    if (idleFor > FIDGET_AFTER) {
-      const t = (idleFor - FIDGET_AFTER) % FIDGET_EVERY;
-      if (t < FIDGET_MS) return Math.floor(t / 160) % 2 ? 'idle' : 'fidget';
-    }
-    return time < this.blinkUntil ? 'blink' : 'idle';
+    return idleFrame(time - this.idleSince, time, this.blinkUntil);
   }
 
   /** Copies position, texture and facing onto the visible image, after physics has moved the body. */

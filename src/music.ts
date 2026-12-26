@@ -20,7 +20,7 @@ type BassStyle = 'eighths' | 'offbeat' | 'octave' | 'gallop' | 'long';
 /** maqsum: Egyptian darbuka rhythm (doum and tek). tide: soft kicks and a shaker. */
 type DrumStyle = 'four' | 'break' | 'half' | 'drive' | 'maqsum' | 'tide';
 
-interface Song {
+export interface Song {
   bpm: number;
   /** MIDI note of the scale's root, around octave 3 (bass plays an octave below). */
   root: number;
@@ -126,7 +126,7 @@ const WORLDS: Record<number, WorldTheme> = {
 
 const BOSS_STYLE = { arpStyle: 'up' as ArpStyle, bassStyle: 'gallop' as BassStyle, drums: 'drive' as DrumStyle };
 
-const MENU_SONGS: Record<string, Song> = {
+export const MENU_SONGS: Record<string, Song> = {
   title: {
     bpm: 124, root: 57, scale: MINOR, chords: [0, 5, 2, 6], lead: 'pulse25', arp: 'pulse12', bass: 'square',
     arpStyle: 'updown', bassStyle: 'offbeat', drums: 'four', seed: 7, leadOctave: 1, intensity: 0.6,
@@ -146,7 +146,8 @@ export function levelSongId(def: LevelDef): string {
   return def.boss ? `boss-${def.world}` : `w${def.world}-${def.id.split('-')[1]}`;
 }
 
-function songFor(id: string): Song | null {
+/** The song for an id, or null for an unknown id. Exported for tests. */
+export function songFor(id: string): Song | null {
   if (MENU_SONGS[id]) return MENU_SONGS[id];
   // After a boss: a short, cheerful major-key reprise of the world's theme.
   const win = /^win-(\d)$/.exec(id);
@@ -192,7 +193,7 @@ function songFor(id: string): Song | null {
 
 // ---------------------------------------------------------------- melody generation
 
-interface NoteEv {
+export interface NoteEv {
   step: number;
   /** Scale degree relative to the song root (can be negative or above 7). */
   deg: number;
@@ -216,7 +217,7 @@ const SLOW_RHYTHMS = [
 const CADENCE = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 
 /** A 4-bar phrase: bar 3 repeats bar 1's motif moved to follow the chords; bar 4 resolves. */
-function makePhrase(song: Song, seed: number): NoteEv[] {
+export function makePhrase(song: Song, seed: number): NoteEv[] {
   const r = rng(seed);
   const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
   const pool = song.leadAttack && song.leadAttack > 0.03 ? SLOW_RHYTHMS : RHYTHMS;
@@ -258,7 +259,7 @@ function makePhrase(song: Song, seed: number): NoteEv[] {
 }
 
 /** Breakdown melody: long, high chord tones. */
-function makeBreakdown(song: Song, seed: number): NoteEv[] {
+export function makeBreakdown(song: Song, seed: number): NoteEv[] {
   const r = rng(seed);
   const out: NoteEv[] = [];
   for (let bar = 0; bar < 4; bar++) {
