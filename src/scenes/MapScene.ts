@@ -137,8 +137,9 @@ export class MapScene extends Phaser.Scene {
       e.preventDefault();
       this.cycleDifficulty();
     });
-    // Open on the selected level (where Acorn stands).
-    const at = this.nodes[this.unlockedNew ? this.sel - 1 : this.sel];
+    // Open on the selected level (where Acorn stands). On a new unlock, select() above has already
+    // moved this.sel back to the level just finished, so this.sel is the right node either way.
+    const at = this.nodes[this.sel];
     irisOpen(this, { x: at.x, y: at.y - 20 });
     playMusic('map');
   }
