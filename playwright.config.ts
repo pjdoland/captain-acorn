@@ -11,10 +11,13 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   forbidOnly: CI,
-  retries: 0,
-  workers: CI ? 2 : 4,
-  timeout: 60_000,
-  expect: { timeout: 15_000 },
+  // GitHub's runners draw WebGL in software, so the game can drop to a few frames per second there.
+  // The game clock only moves with frames, so CI runs one browser at a time, waits longer, and gives
+  // a test one retry (a real bug fails both tries; Playwright still reports a pass-on-retry as flaky).
+  retries: CI ? 1 : 0,
+  workers: CI ? 1 : 4,
+  timeout: CI ? 180_000 : 60_000,
+  expect: { timeout: CI ? 45_000 : 15_000 },
   reporter: CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
