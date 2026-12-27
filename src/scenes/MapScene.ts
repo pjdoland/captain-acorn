@@ -107,6 +107,9 @@ export class MapScene extends Phaser.Scene {
     this.markerBase = 1.1 * baseScale(this, markerKey);
     this.marker = this.add.image(0, 0, markerKey).setScale(this.markerBase);
     this.info = this.add.text(GAME_W / 2, GAME_H - 26, '', textStyle(26)).setOrigin(0.5);
+    // Where the iris opens: the level the hero stands on before any unlock hop. Read it before select()
+    // below changes this.sel.
+    const at = this.nodes[this.unlockedNew ? this.sel - 1 : this.sel];
     if (this.unlockedNew) {
       const target = this.sel;
       this.select(target - 1, false);
@@ -137,8 +140,6 @@ export class MapScene extends Phaser.Scene {
       e.preventDefault();
       this.cycleDifficulty();
     });
-    // Open on the selected level (where Acorn stands).
-    const at = this.nodes[this.unlockedNew ? this.sel - 1 : this.sel];
     irisOpen(this, { x: at.x, y: at.y - 20 });
     playMusic('map');
   }
