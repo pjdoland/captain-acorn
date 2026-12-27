@@ -224,6 +224,11 @@ function jellyfishJungle(): string[] {
   // Secret: a cave behind a sand wall (Dog).
   b.room(75, 5, 'D').set(78, 12, 'G').chains(76, 12, 2).set(79, 12, 'c').set(74, 9, '*');
   b.set(84, 12, '1').crackWall(87).chains(91, 6, 4).set(95, 7, 'j').set(98, 12, 'k').chains(102, 12, 5).set(112, 12, 'E');
+  // A big bloom of extra jellyfish, spread across the water with swim gaps between them.
+  for (const [x, y] of [
+    [20, 3], [23, 6], [31, 7], [35, 4], [36, 9], [43, 3], [44, 9], [47, 6], [54, 3], [62, 4],
+    [67, 5], [72, 8], [79, 6], [85, 5], [93, 9], [101, 4], [105, 9], [108, 6], [110, 3],
+  ]) b.set(x, y, 'j');
   return b.rows();
 }
 
