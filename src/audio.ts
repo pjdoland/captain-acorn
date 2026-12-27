@@ -162,10 +162,6 @@ export const sfx = {
   bigWin: () => seq([523, 523, 659, 784, 659, 784, 1047, 1047, 1319], 0.14, 0.2, 'square', 0.1),
 };
 
-/**
- * Call from inside a tap or key press. Resumes the audio context and plays a silent sound,
- * which some browsers (older iPad Safari) need before they will play anything.
- */
 let jetLoop: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 /** Jetpack roar: one looping, filtered noise that fades in while flying and out when it stops. */
@@ -199,6 +195,10 @@ export function setJetSound(on: boolean): void {
   }
 }
 
+/**
+ * Call from inside a tap or key press. Resumes the audio context and plays a silent sound,
+ * which some browsers (older iPad Safari) need before they will play anything.
+ */
 export function unlockAudio(): void {
   const c = getCtx();
   if (!c || c.state === 'running') return;

@@ -15,8 +15,10 @@ export class TitleScene extends Phaser.Scene {
   private layers: LiveLayer[] = [];
   private pan = 0;
   private leaving = false;
-  /** True while the browser still blocks sound: the first tap then only starts the title music. */
+  /** True while the browser blocked sound when the title opened and no tap has started it yet. */
   private soundLocked = false;
+  /** When the audio context last started running (performance.now ms), or -1 if not yet. */
+  private audibleSince = -1;
 
   constructor() {
     super('Title');
@@ -60,10 +62,22 @@ export class TitleScene extends Phaser.Scene {
 
     const ctx = audioOut()?.ctx;
     this.soundLocked = !!ctx && ctx.state !== 'running' && !isMuted();
+    this.audibleSince = ctx?.state === 'running' ? 0 : -1;
+    // Sound can also start without go() running (a tap during the opening iris, or in the letterbox),
+    // so note when the context actually starts instead of trusting a flag frozen at create.
+    const onState = () => {
+      if (ctx?.state === 'running' && this.audibleSince < 0) this.audibleSince = performance.now();
+    };
+    ctx?.addEventListener('statechange', onState);
+    this.events.once('shutdown', () => ctx?.removeEventListener('statechange', onState));
     const go = () => {
       if (this.leaving) return;
       unlockAudio();
-      if (this.soundLocked) {
+      // Sound counts as already on only if it has been running for a moment. The tap that unlocks it
+      // resumes the context asynchronously (and keys reach Phaser a frame later), so a just-started
+      // context still belongs to this same first tap.
+      const heard = this.audibleSince >= 0 && performance.now() - this.audibleSince > 200;
+      if (this.soundLocked && !heard) {
         // Browsers keep sound off until the first tap or key press. Spend that first tap on starting
         // the title music (with a happy bounce), so the song is heard before the game begins.
         this.soundLocked = false;
@@ -72,6 +86,7 @@ export class TitleScene extends Phaser.Scene {
         this.tweens.add({ targets: logo, angle: { from: -3, to: 0 }, duration: 400, ease: 'Back.easeOut' });
         return;
       }
+      this.soundLocked = false;
       // The iris closes on Captain Acorn.
       if (!irisClose(this, { x: 320, y: GROUND_Y - 57 }, () => this.scene.start('Map'))) return;
       this.leaving = true;
