@@ -38,27 +38,50 @@ export class Controls {
   private k: Record<string, Key>;
   private prevJump = true;
   private prevPower = true;
+  /**
+   * Keys pressed since the last read(), caught from their 'down' events. Polling alone misses a quick
+   * tap on a slow device: when a key goes down and up inside one frame, Phaser clears both isDown and
+   * its JustDown flag before read() runs.
+   */
+  private readonly tapped = new Set<string>();
 
   constructor(scene: Phaser.Scene) {
     this.k = scene.input.keyboard!.addKeys(KEY_NAMES) as Record<string, Key>;
+    const listeners: [Key, () => void][] = [];
+    for (const [name, key] of Object.entries(this.k)) {
+      const fn = (_k?: Key, ev?: KeyboardEvent) => {
+        if (!ev?.repeat) this.tapped.add(name);
+      };
+      key.on?.('down', fn);
+      listeners.push([key, fn]);
+    }
+    scene.events?.once('shutdown', () => {
+      for (const [key, fn] of listeners) key.off?.('down', fn);
+    });
   }
 
   /** Clear any queued presses (used after resuming from pause). */
   flush(): void {
     for (const name of ONE_SHOT) Phaser.Input.Keyboard.JustDown(this.k[name]);
+    this.tapped.clear();
     this.prevJump = true;
     this.prevPower = true;
   }
 
   read(): InputFrame {
     const k = this.k;
-    const JD = Phaser.Input.Keyboard.JustDown;
+    const tap = this.tapped;
+    // A press counts if Phaser still reports it, or if its down event was caught since the last read.
+    const JD = (key: Key): boolean => {
+      const polled = Phaser.Input.Keyboard.JustDown(key);
+      return polled || [...tap].some((n) => k[n] === key);
+    };
     const left = k.LEFT.isDown || k.A.isDown || touch.left;
     const right = k.RIGHT.isDown || k.D.isDown || touch.right;
     const jumpHeld = k.SPACE.isDown || k.UP.isDown || k.W.isDown || touch.jump;
     const powerHeld = k.X.isDown || k.K.isDown || k.ENTER.isDown || touch.power;
-    const jumpPressed = jumpHeld && !this.prevJump;
-    const powerPressed = powerHeld && !this.prevPower;
+    const jumpPressed = (jumpHeld && !this.prevJump) || tap.has('SPACE') || tap.has('UP') || tap.has('W');
+    const powerPressed = (powerHeld && !this.prevPower) || tap.has('X') || tap.has('K') || tap.has('ENTER');
     this.prevJump = jumpHeld;
     this.prevPower = powerHeld;
 
@@ -71,6 +94,7 @@ export class Controls {
     const pause = JD(k.ESC) || JD(k.P) || touch.pause;
     touch.pause = false;
     const mute = JD(k.M);
+    tap.clear();
     return { left, right, jumpHeld, jumpPressed, powerPressed, powerHeld, switchTo, cycle, pause, mute };
   }
 }

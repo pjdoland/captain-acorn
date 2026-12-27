@@ -206,3 +206,64 @@ describe('Controls', () => {
     });
   });
 });
+
+describe('quick taps between frames', () => {
+  /** Keys that remember their 'down' listeners, so a test can fire a press that ends before read(). */
+  function tappableScene() {
+    const keys: Record<string, FakeKey & { fire: (repeat?: boolean) => void }> = {};
+    const scene = {
+      input: {
+        keyboard: {
+          addKeys: (names: string) => {
+            for (const n of names.split(',')) {
+              const handlers: ((k: unknown, ev: { repeat: boolean }) => void)[] = [];
+              keys[n] = {
+                isDown: false,
+                _justDown: false,
+                on: (_e: string, fn: (k: unknown, ev: { repeat: boolean }) => void) => handlers.push(fn),
+                off: () => undefined,
+                fire: (repeat = false) => handlers.forEach((fn) => fn(keys[n], { repeat })),
+              } as FakeKey & { fire: (repeat?: boolean) => void };
+            }
+            return keys;
+          },
+        },
+      },
+    };
+    return { scene: scene as unknown as Phaser.Scene, keys };
+  }
+
+  it('a key that goes down and up inside one frame still counts once', () => {
+    const { scene, keys } = tappableScene();
+    const c = new Controls(scene);
+    c.read();
+    keys.TWO.fire(); // down and already up again: isDown and _justDown are both false by read()
+    expect(c.read().switchTo).toBe('dog');
+    expect(c.read().switchTo).toBe(null);
+  });
+
+  it('quick taps of jump, power, pause and mute are kept', () => {
+    const { scene, keys } = tappableScene();
+    const c = new Controls(scene);
+    c.read();
+    keys.SPACE.fire();
+    keys.X.fire();
+    keys.P.fire();
+    keys.M.fire();
+    const f = c.read();
+    expect([f.jumpPressed, f.powerPressed, f.pause, f.mute]).toEqual([true, true, true, true]);
+    const g = c.read();
+    expect([g.jumpPressed, g.powerPressed, g.pause, g.mute]).toEqual([false, false, false, false]);
+  });
+
+  it('auto-repeat key events do not count as new presses, and flush drops caught taps', () => {
+    const { scene, keys } = tappableScene();
+    const c = new Controls(scene);
+    c.read();
+    keys.ONE.fire(true);
+    expect(c.read().switchTo).toBe(null);
+    keys.THREE.fire();
+    c.flush();
+    expect(c.read().switchTo).toBe(null);
+  });
+});
