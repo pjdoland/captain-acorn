@@ -78,10 +78,14 @@ export class Controls {
     };
     const left = k.LEFT.isDown || k.A.isDown || touch.left;
     const right = k.RIGHT.isDown || k.D.isDown || touch.right;
-    const jumpHeld = k.SPACE.isDown || k.UP.isDown || k.W.isDown || touch.jump;
-    const powerHeld = k.X.isDown || k.K.isDown || k.ENTER.isDown || touch.power;
-    const jumpPressed = (jumpHeld && !this.prevJump) || tap.has('SPACE') || tap.has('UP') || tap.has('W');
-    const powerPressed = (powerHeld && !this.prevPower) || tap.has('X') || tap.has('K') || tap.has('ENTER');
+    const jumpTap = tap.has('SPACE') || tap.has('UP') || tap.has('W');
+    const powerTap = tap.has('X') || tap.has('K') || tap.has('ENTER');
+    // A caught tap also counts as held for this one frame, so it gets a full jump frame (a jump that
+    // is released on its first frame is cut short) and behaves like the quickest normal press.
+    const jumpHeld = k.SPACE.isDown || k.UP.isDown || k.W.isDown || touch.jump || jumpTap;
+    const powerHeld = k.X.isDown || k.K.isDown || k.ENTER.isDown || touch.power || powerTap;
+    const jumpPressed = (jumpHeld && !this.prevJump) || jumpTap;
+    const powerPressed = (powerHeld && !this.prevPower) || powerTap;
     this.prevJump = jumpHeld;
     this.prevPower = powerHeld;
 

@@ -252,8 +252,11 @@ describe('quick taps between frames', () => {
     keys.M.fire();
     const f = c.read();
     expect([f.jumpPressed, f.powerPressed, f.pause, f.mute]).toEqual([true, true, true, true]);
+    // Held for that one frame too, so the jump isn't cut short on its first frame.
+    expect([f.jumpHeld, f.powerHeld]).toEqual([true, true]);
     const g = c.read();
     expect([g.jumpPressed, g.powerPressed, g.pause, g.mute]).toEqual([false, false, false, false]);
+    expect([g.jumpHeld, g.powerHeld]).toEqual([false, false]);
   });
 
   it('auto-repeat key events do not count as new presses, and flush drops caught taps', () => {
